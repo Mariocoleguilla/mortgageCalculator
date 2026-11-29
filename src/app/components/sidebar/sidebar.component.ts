@@ -21,6 +21,7 @@ export class SidebarComponent implements OnInit, OnDestroy {
     { route: '/table', icon: '📋', label: 'Tabla de Amortización' },
     { route: '/simulator', icon: '📉', label: 'Amortización Anticipada' },
     { route: '/recurring-simulator', icon: '🔄', label: 'Cuota Recurrente' },
+    { route: '/prepay-vs-save', icon: '⚖️', label: '¿Amortizar o ahorrar?' },
     { route: '/savings-calculator', icon: '💰', label: 'Calculadora de Ahorro' },
   ];
   private authSub!: Subscription;

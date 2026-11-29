@@ -39,6 +39,14 @@ export class FeaturesComponent implements OnInit {
       color: '#9c27b0'
     },
     {
+      id: 'prepay-vs-save',
+      icon: '⚖️',
+      title: '¿Amortizar o ahorrar?',
+      description: 'Compara si te compensa más adelantar dinero a la hipoteca o dejarlo en una cuenta remunerada, teniendo en cuenta su TIN, los impuestos y las comisiones.',
+      route: '/prepay-vs-save',
+      color: '#0d9488'
+    },
+    {
       id: 'savings-calculator',
       icon: '💰',
       title: 'Calculadora de Ahorro',

@@ -11,6 +11,7 @@ import { FeaturesComponent } from './components/features/features.component';
 import { RecurringSimulatorComponent } from './components/recurring-simulator/recurring-simulator.component';
 import { mortgageDataGuard } from './guards/mortgage-data.guard';
 import { SavingsCalculatorComponent } from './components/savings-calculator/savings-calculator.component';
+import { PrepayVsSaveComponent } from './components/prepay-vs-save/prepay-vs-save.component';
 
 const routes: Routes = [
   {
@@ -55,6 +56,11 @@ const routes: Routes = [
   {
     path: 'savings-calculator',
     component: SavingsCalculatorComponent,
+    canActivate: [mortgageDataGuard]
+  },
+  {
+    path: 'prepay-vs-save',
+    component: PrepayVsSaveComponent,
     canActivate: [mortgageDataGuard]
   },
   {
