@@ -16,6 +16,14 @@ describe('MortgageService', () => {
     db = TestBed.inject(DbService) as unknown as FakeDbService;
   }
 
+  /** Logs in and waits for the cloud sync triggered by the login to finish. */
+  async function login(uid = 'u1'): Promise<void> {
+    auth.setUser({ uid });
+    await new Promise(resolve => setTimeout(resolve));
+  }
+
+  const ROW = { period: 60, remainingCapital: 153256.42 };
+
   beforeEach(() => clearAppStorage());
   afterEach(() => clearAppStorage());
 
@@ -86,6 +94,104 @@ describe('MortgageService', () => {
     service.clearSelectedInstallment();
     expect(service.selectedInstallment.value).toBeNull();
     expect(sessionStorage.getItem('mortgageSelectedInstallment')).toBeNull();
+  });
+
+  describe('selected installment in the cloud', () => {
+    it('should save it when selected while logged in', async () => {
+      createService();
+      await login();
+      service.setSelectedInstallment(ROW);
+      expect(db.saveSelectedInstallment).toHaveBeenCalledWith('u1', ROW);
+    });
+
+    it('should delete it from the cloud when cleared', async () => {
+      createService();
+      await login();
+      service.setSelectedInstallment(ROW);
+      service.clearSelectedInstallment();
+      expect(db.saveSelectedInstallment).toHaveBeenCalledWith('u1', null);
+    });
+
+    it('should stay local while logged out', () => {
+      createService();
+      service.setSelectedInstallment(ROW);
+      expect(db.saveSelectedInstallment).not.toHaveBeenCalled();
+      expect(JSON.parse(sessionStorage.getItem('mortgageSelectedInstallment')!)).toEqual(ROW);
+    });
+
+    it('should restore it on login', async () => {
+      createService();
+      db.cloudData = { mortgage: SAMPLE_MORTGAGE, savings: null, installment: ROW };
+      await login();
+
+      expect(service.selectedInstallment.value).toEqual(ROW);
+      expect(JSON.parse(sessionStorage.getItem('mortgageSelectedInstallment')!)).toEqual(ROW);
+    });
+
+    it('should upload the local installment when the cloud has the same mortgage but no installment', async () => {
+      createService();
+      service.setFormData(SAMPLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+      db.cloudData = { mortgage: { ...SAMPLE_MORTGAGE }, savings: null, installment: null };
+      await login();
+
+      expect(db.saveSelectedInstallment).toHaveBeenCalledWith('u1', ROW);
+      expect(service.selectedInstallment.value).toEqual(ROW);
+    });
+
+    it('should drop the local installment when the cloud has a different mortgage', async () => {
+      createService();
+      service.setFormData(SAMPLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+      db.cloudData = { mortgage: { ...SAMPLE_MORTGAGE, amount: 250000 }, savings: null, installment: null };
+      await login();
+
+      expect(service.formData.value.amount).toBe(250000);
+      expect(service.selectedInstallment.value).toBeNull();
+      expect(db.saveSelectedInstallment).not.toHaveBeenCalled();
+    });
+
+    it('should upload mortgage and installment when the cloud is empty', async () => {
+      createService();
+      service.setFormData(SAMPLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+      db.cloudData = { mortgage: null, savings: null, installment: null };
+      await login();
+
+      expect(db.saveMortgageData).toHaveBeenCalledWith('u1', SAMPLE_MORTGAGE);
+      expect(db.saveSelectedInstallment).toHaveBeenCalledWith('u1', ROW);
+    });
+  });
+
+  describe('when the mortgage changes', () => {
+    it('should clear an installment picked for a different mortgage', async () => {
+      createService();
+      await login();
+      service.setFormData(SAMPLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+
+      service.setFormData({ ...SAMPLE_MORTGAGE, interestRate: 3 });
+
+      expect(service.selectedInstallment.value).toBeNull();
+      expect(db.saveSelectedInstallment).toHaveBeenCalledWith('u1', null);
+    });
+
+    it('should keep it when the same mortgage is saved again (even with currency rounding)', () => {
+      createService();
+      service.setFormData(SAMPLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+
+      service.setFormData({ ...SAMPLE_MORTGAGE, amount: SAMPLE_MORTGAGE.amount - 0.0001 });
+
+      expect(service.selectedInstallment.value).toEqual(ROW);
+    });
+  });
+
+  it('should delete all the cloud data on clearFormData while logged in', async () => {
+    createService();
+    await login();
+    service.clearFormData();
+    expect(db.clearUserData).toHaveBeenCalledWith('u1');
   });
 
   it('should wipe everything on clearFormData', () => {

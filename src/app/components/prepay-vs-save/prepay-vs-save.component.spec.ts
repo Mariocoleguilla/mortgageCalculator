@@ -110,10 +110,50 @@ describe('PrepayVsSaveComponent', () => {
     expect(el.querySelector('.empty')).toBeTruthy();
   });
 
+  it('should follow the installment when it changes after opening the page', async () => {
+    await setup();
+    expect(component.source).toBe('start');
+
+    mortgageService.setSelectedInstallment({ period: 120, remainingCapital: 120000 });
+    fixture.detectChanges();
+
+    expect(component.form.remainingCapital).toBe(120000);
+    expect(component.form.remainingMonths).toBe(240);
+    expect(component.source).toBe('installment');
+    expect(el.querySelector('.card-hint')?.textContent).toContain('#120');
+
+    mortgageService.clearSelectedInstallment();
+    fixture.detectChanges();
+    expect(component.form.remainingCapital).toBe(180000);
+    expect(component.source).toBe('start');
+  });
+
+  it('should use the selected installment even when the session has older values', async () => {
+    // A previous visit saved custom capital/term; the installment must win
+    sessionStorage.setItem('mortgagePrepayVsSave', JSON.stringify({ remainingCapital: 99999, remainingMonths: 12, mortgageRate: 9, amount: 5000 }));
+    await setup({ installment: { period: 60, remainingCapital: 153256.42 } });
+
+    expect(component.form.remainingCapital).toBe(153256.42);
+    expect(component.form.remainingMonths).toBe(300);
+    expect(component.form.mortgageRate).toBe(2.5);
+    expect(component.form.amount).toBe(5000); // the user's own input is kept
+  });
+
+  it('should open the table and come back here after picking a row', async () => {
+    await setup();
+    component.goToTable();
+    expect(mortgageService.pendingSimulatorRoute).toBe('/prepay-vs-save');
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/table']);
+  });
+
   it('should remember the inputs during the session', async () => {
     await setup();
     type('#pvs-amount', '30000');
-    expect(JSON.parse(sessionStorage.getItem('mortgagePrepayVsSave')!).amount).toBe(30000);
+    const saved = JSON.parse(sessionStorage.getItem('mortgagePrepayVsSave')!);
+    expect(saved.amount).toBe(30000);
+    // Today's situation is never stored here: it comes from the selected installment
+    expect(saved.remainingCapital).toBeUndefined();
+    expect(saved.remainingMonths).toBeUndefined();
   });
 
   describe('helpers', () => {

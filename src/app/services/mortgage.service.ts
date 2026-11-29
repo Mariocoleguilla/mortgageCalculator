@@ -25,7 +25,7 @@ export class MortgageService {
 
   // Which simulator to navigate to when the user selects a table row
   // 'one-time' → /simulator | 'recurring' → /recurring-simulator | null → /simulator (default)
-  pendingSimulatorRoute: '/simulator' | '/recurring-simulator' = '/simulator';
+  pendingSimulatorRoute: '/simulator' | '/recurring-simulator' | '/prepay-vs-save' = '/simulator';
 
   public formData = new BehaviorSubject<any>({}); // Initial data
   formData$ = this.formData.asObservable(); // Public Observable
@@ -75,40 +75,68 @@ export class MortgageService {
     }
 
     // Sync Firestore data when user authentication state changes
-    this.authService.user$.subscribe(async (user) => {
+    this.authService.user$.subscribe(user => {
       if (user) {
-        // Logged in!
-        const cloudData = await this.dbService.getUserData(user.uid);
-        if (cloudData) {
-          if (cloudData.mortgage && cloudData.mortgage.amount) {
-            this.formData.next(cloudData.mortgage);
-            sessionStorage.setItem(SESSION_KEY, JSON.stringify(cloudData.mortgage));
-            this._hasMortgageData.next(true);
-          } else if (this.formData.value && this.formData.value.amount) {
-            // Firestore is empty but local has data, upload it
-            await this.dbService.saveMortgageData(user.uid, this.formData.value);
-          }
-
-          if (cloudData.savings) {
-            this.savingsData.next(cloudData.savings);
-            sessionStorage.setItem(SESSION_KEY_SAVINGS, JSON.stringify(cloudData.savings));
-          } else if (this.savingsData.value) {
-            // Firestore is empty but local has data, upload it
-            await this.dbService.saveSavingsData(user.uid, this.savingsData.value);
-          }
-        }
+        this.syncWithCloud(user.uid);
       }
     });
   }
 
+  /**
+   * On login, the cloud wins when it has data; otherwise what the user did before
+   * logging in is uploaded. The selected installment only makes sense for the
+   * mortgage it was picked from, so it follows the mortgage that ends up active.
+   */
+  private async syncWithCloud(uid: string): Promise<void> {
+    const cloudData = await this.dbService.getUserData(uid);
+    if (!cloudData) return;
+
+    const localMortgage = this.formData.value;
+    const localInstallment = this.selectedInstallment.value;
+    const cloudMortgage = cloudData.mortgage?.amount ? cloudData.mortgage : null;
+
+    if (cloudMortgage) {
+      this.formData.next(cloudMortgage);
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(cloudMortgage));
+      this._hasMortgageData.next(true);
+
+      if (cloudData.installment) {
+        this.setInstallmentLocally(cloudData.installment);
+      } else if (localInstallment && sameMortgage(localMortgage, cloudMortgage)) {
+        this.persist(this.dbService.saveSelectedInstallment(uid, localInstallment));
+      } else {
+        // The local installment belonged to a different mortgage
+        this.setInstallmentLocally(null);
+      }
+    } else if (localMortgage?.amount) {
+      // Firestore is empty but local has data, upload it
+      this.persist(this.dbService.saveMortgageData(uid, localMortgage));
+      if (localInstallment) {
+        this.persist(this.dbService.saveSelectedInstallment(uid, localInstallment));
+      }
+    }
+
+    if (cloudData.savings) {
+      this.savingsData.next(cloudData.savings);
+      sessionStorage.setItem(SESSION_KEY_SAVINGS, JSON.stringify(cloudData.savings));
+    } else if (this.savingsData.value) {
+      this.persist(this.dbService.saveSavingsData(uid, this.savingsData.value));
+    }
+  }
+
   setFormData(data: any) {
+    // An installment picked for another mortgage (amount, rate, term...) is no longer valid
+    if (this.selectedInstallment.value && !sameMortgage(this.formData.value, data)) {
+      this.clearSelectedInstallment();
+    }
+
     this.formData.next(data); // Update form data
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(data));
     this._hasMortgageData.next(true);
 
     const user = this.authService.currentUser;
     if (user) {
-      this.dbService.saveMortgageData(user.uid, data);
+      this.persist(this.dbService.saveMortgageData(user.uid, data));
     }
   }
 
@@ -120,19 +148,25 @@ export class MortgageService {
     this.clearLocalData();
     const user = this.authService.currentUser;
     if (user) {
-      this.dbService.saveMortgageData(user.uid, {});
-      this.dbService.saveSavingsData(user.uid, null);
+      this.persist(this.dbService.clearUserData(user.uid));
     }
   }
 
+  /** Saves the installment picked in the amortization table, locally and in the cloud. */
   setSelectedInstallment(installment: any) {
-    this.selectedInstallment.next(installment);
-    sessionStorage.setItem(SESSION_KEY_INSTALLMENT, JSON.stringify(installment));
+    this.setInstallmentLocally(installment);
+    const user = this.authService.currentUser;
+    if (user) {
+      this.persist(this.dbService.saveSelectedInstallment(user.uid, installment));
+    }
   }
 
   clearSelectedInstallment() {
-    this.selectedInstallment.next(null);
-    sessionStorage.removeItem(SESSION_KEY_INSTALLMENT);
+    this.setInstallmentLocally(null);
+    const user = this.authService.currentUser;
+    if (user) {
+      this.persist(this.dbService.saveSelectedInstallment(user.uid, null));
+    }
   }
 
   setSavingsData(data: any) {
@@ -141,26 +175,53 @@ export class MortgageService {
 
     const user = this.authService.currentUser;
     if (user) {
-      this.dbService.saveSavingsData(user.uid, data);
+      this.persist(this.dbService.saveSavingsData(user.uid, data));
     }
   }
 
   clearSavingsData() {
     this.savingsData.next(null);
     sessionStorage.removeItem(SESSION_KEY_SAVINGS);
-    
+
     const user = this.authService.currentUser;
     if (user) {
-      this.dbService.saveSavingsData(user.uid, null);
+      this.persist(this.dbService.saveSavingsData(user.uid, null));
     }
   }
 
+  /** Clears this browser's copy only (the cloud is left untouched). */
   clearLocalData() {
     this.formData.next({});
     sessionStorage.removeItem(SESSION_KEY);
     this._hasMortgageData.next(false);
-    this.clearSelectedInstallment();
+    this.setInstallmentLocally(null);
     this.savingsData.next(null);
     sessionStorage.removeItem(SESSION_KEY_SAVINGS);
   }
+
+  private setInstallmentLocally(installment: any | null) {
+    this.selectedInstallment.next(installment);
+    if (installment) {
+      sessionStorage.setItem(SESSION_KEY_INSTALLMENT, JSON.stringify(installment));
+    } else {
+      sessionStorage.removeItem(SESSION_KEY_INSTALLMENT);
+    }
+  }
+
+  /** Cloud writes are fire-and-forget: DbService logs failures, the local copy stays valid. */
+  private persist(write: Promise<void>): void {
+    write.catch(() => { /* already logged by DbService */ });
+  }
+}
+
+/**
+ * True when both describe the same loan (same amount, rate, term and payment frequency).
+ * Amounts get converted to/from the display currency, so allow rounding noise.
+ */
+function sameMortgage(a: any, b: any): boolean {
+  if (!a?.amount || !b?.amount) return false;
+  return Math.abs(a.amount - b.amount) < 0.5
+    && a.interestRate === b.interestRate
+    && a.years === b.years
+    && (a.periodsPerYear ?? 12) === (b.periodsPerYear ?? 12);
 }
