@@ -35,6 +35,8 @@ export class FakeDbService {
   getUserData = jasmine.createSpy('getUserData').and.callFake(async () => this.cloudData);
   saveMortgageData = jasmine.createSpy('saveMortgageData').and.resolveTo();
   saveSavingsData = jasmine.createSpy('saveSavingsData').and.resolveTo();
+  saveSelectedInstallment = jasmine.createSpy('saveSelectedInstallment').and.resolveTo();
+  clearUserData = jasmine.createSpy('clearUserData').and.resolveTo();
 }
 
 /** Providers that isolate a test from Firebase. */

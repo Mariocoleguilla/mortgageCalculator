@@ -2,7 +2,7 @@ import { AfterViewInit, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewCh
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { combineLatest, Subscription } from 'rxjs';
 import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService } from 'src/app/services/currency.service';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
@@ -40,6 +40,13 @@ interface ChartBar {
 }
 
 const SESSION_KEY = 'mortgagePrepayVsSave';
+
+/**
+ * Fields that describe the mortgage today. They always come from the mortgage data and
+ * the installment selected in the amortization table, so they are never persisted here.
+ */
+const MORTGAGE_FIELDS = ['remainingCapital', 'remainingMonths', 'mortgageRate'] as const;
+type UserFields = Omit<PrepayVsSaveForm, typeof MORTGAGE_FIELDS[number]>;
 
 // Spanish tax brackets for savings income (base del ahorro, 2025)
 export const SAVINGS_TAX_BRACKETS = [
@@ -97,7 +104,7 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   hoveredBar: ChartBar | null = null;
   private resizeObserver?: ResizeObserver;
 
-  private currencySub?: Subscription;
+  private subs = new Subscription();
 
   constructor(
     private mortgageService: MortgageService,
@@ -113,18 +120,32 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    const saved = this.loadSaved();
-    if (saved) {
-      this.form = { ...this.form, ...saved };
-      this.source = 'custom';
-    } else {
-      this.prefillFromMortgage();
+    // The user's own inputs (amount, account...) survive navigation within the session
+    this.form = { ...this.form, ...this.loadSaved() };
+    if (this.form.amount === null) {
+      this.form.amount = Math.min(10000, mortgage.amount);
+    }
+    if (this.form.savingsRate === null) {
+      this.form.savingsRate = 2;
     }
 
-    this.refreshFormattedAmounts();
+    // Today's situation follows the mortgage and the selected installment, also when
+    // they change later (picked in the table, cleared in the header, loaded from the cloud)
+    this.subs.add(
+      combineLatest([this.mortgageService.formData$, this.mortgageService.selectedInstallment$])
+        .subscribe(([data]) => {
+          if (!data?.amount) {
+            this.router.navigate(['/home']);
+            return;
+          }
+          this.applyMortgageSituation();
+          this.refreshFormattedAmounts();
+          this.recalculate();
+        })
+    );
+
     // Re-format the amount inputs when the display currency changes
-    this.currencySub = this.currencyService.exchangeRate$.subscribe(() => this.refreshFormattedAmounts());
-    this.recalculate();
+    this.subs.add(this.currencyService.exchangeRate$.subscribe(() => this.refreshFormattedAmounts()));
   }
 
   ngAfterViewInit(): void {
@@ -143,7 +164,7 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.currencySub?.unsubscribe();
+    this.subs.unsubscribe();
     this.resizeObserver?.disconnect();
   }
 
@@ -152,7 +173,7 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   // ---------------------------------------------------------------------------
 
   /** Takes today's situation from the selected installment (amortization table) or the mortgage start. */
-  prefillFromMortgage(): void {
+  applyMortgageSituation(): void {
     const mortgage = this.mortgageService.formData.value;
     const periodsPerYear = mortgage.periodsPerYear || 12;
     // The comparison works with monthly payments; quarterly/annual mortgages are converted to months
@@ -171,16 +192,16 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
       this.source = 'start';
       this.sourcePeriod = null;
     }
-    if (this.form.amount === null) {
-      this.form.amount = Math.min(10000, mortgage.amount);
-    }
-    if (this.form.savingsRate === null) {
-      this.form.savingsRate = 2;
-    }
+  }
+
+  /** Opens the amortization table; picking a row brings the user back here. */
+  goToTable(): void {
+    this.mortgageService.pendingSimulatorRoute = '/prepay-vs-save';
+    this.router.navigate(['/table']);
   }
 
   resetToMortgage(): void {
-    this.prefillFromMortgage();
+    this.applyMortgageSituation();
     this.refreshFormattedAmounts();
     this.recalculate();
   }
@@ -382,18 +403,25 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private save(): void {
     try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(this.form));
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(withoutMortgageFields(this.form)));
     } catch { /* storage unavailable: nothing to persist */ }
   }
 
-  private loadSaved(): Partial<PrepayVsSaveForm> | null {
+  private loadSaved(): Partial<UserFields> {
     try {
       const raw = sessionStorage.getItem(SESSION_KEY);
-      return raw ? JSON.parse(raw) : null;
+      // Older versions stored the mortgage fields too: drop them
+      return raw ? withoutMortgageFields(JSON.parse(raw)) : {};
     } catch {
-      return null;
+      return {};
     }
   }
+}
+
+function withoutMortgageFields<T extends object>(form: T): Partial<UserFields> {
+  const copy: any = { ...form };
+  for (const field of MORTGAGE_FIELDS) delete copy[field];
+  return copy;
 }
 
 function round2(n: number): number {

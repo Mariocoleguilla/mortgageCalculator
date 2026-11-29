@@ -22,8 +22,8 @@
         </div>
         <p class="card-hint">
           @switch (source) {
-            @case ('installment') { Datos de la cuota <strong>#{{ sourcePeriod }}</strong> que seleccionaste en la tabla de amortización. }
-            @case ('start') { Datos desde el inicio del préstamo. <a routerLink="/table">Elige tu cuota actual en la tabla</a> para afinar. }
+            @case ('installment') { Datos de tu cuota actual, la <strong>#{{ sourcePeriod }}</strong>. <button type="button" class="link-btn" (click)="goToTable()">Cambiar cuota</button> }
+            @case ('start') { Datos desde el inicio del préstamo. <button type="button" class="link-btn" (click)="goToTable()">Elige tu cuota actual en la tabla</button> para afinar. }
             @default { Valores personalizados. }
           }
         </p>
