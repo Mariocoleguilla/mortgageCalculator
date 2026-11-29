@@ -1,0 +1,306 @@
+<div class="pvs-page">
+  <div class="pvs-top">
+    <app-back-button></app-back-button>
+  </div>
+
+  <header class="pvs-header">
+    <h2>¿Amortizar o ahorrar?</h2>
+    <p class="subtitle">Compara si te compensa más adelantar dinero a tu hipoteca o dejarlo en una cuenta remunerada</p>
+  </header>
+
+  <div class="pvs-grid">
+    <!-- ================= INPUTS ================= -->
+    <div class="pvs-inputs">
+
+      <!-- Mortgage today -->
+      <section class="pvs-card">
+        <div class="card-head">
+          <h3><span aria-hidden="true">🏠</span> Tu hipoteca hoy</h3>
+          @if (source === 'custom') {
+            <button type="button" class="link-btn" (click)="resetToMortgage()">Restablecer</button>
+          }
+        </div>
+        <p class="card-hint">
+          @switch (source) {
+            @case ('installment') { Datos de la cuota <strong>#{{ sourcePeriod }}</strong> que seleccionaste en la tabla de amortización. }
+            @case ('start') { Datos desde el inicio del préstamo. <a routerLink="/table">Elige tu cuota actual en la tabla</a> para afinar. }
+            @default { Valores personalizados. }
+          }
+        </p>
+
+        <div class="field">
+          <label for="pvs-capital">Capital pendiente</label>
+          <div class="input-wrap">
+            <input id="pvs-capital" type="text" inputmode="numeric" autocomplete="off"
+              [value]="formattedCapital" (input)="onCapitalInput($event)" placeholder="Ej: 150.000" />
+            <span class="unit">{{ currencySymbol }}</span>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="pvs-months">Plazo restante</label>
+            <div class="input-wrap">
+              <input id="pvs-months" type="number" inputmode="numeric" min="1" step="1"
+                [(ngModel)]="form.remainingMonths" (ngModelChange)="onFieldChange(true)" placeholder="Ej: 300" />
+              <span class="unit">meses</span>
+            </div>
+            @if (form.remainingMonths) {
+              <small class="field-help">{{ remainingTermLabel }}</small>
+            }
+          </div>
+          <div class="field">
+            <label for="pvs-mortgage-rate">Tipo de interés (TIN)</label>
+            <div class="input-wrap">
+              <input id="pvs-mortgage-rate" type="number" inputmode="decimal" min="0" step="0.01"
+                [(ngModel)]="form.mortgageRate" (ngModelChange)="onFieldChange(true)" placeholder="Ej: 2,5" />
+              <span class="unit">%</span>
+            </div>
+          </div>
+        </div>
+
+        @if (impliedPayment !== null) {
+          <p class="derived">Cuota mensual: <strong>{{ impliedPayment | currencyConvert }}</strong></p>
+        }
+      </section>
+
+      <!-- Money available -->
+      <section class="pvs-card">
+        <h3><span aria-hidden="true">💶</span> El dinero que tienes</h3>
+
+        <div class="field">
+          <label for="pvs-amount">Importe disponible</label>
+          <div class="input-wrap">
+            <input id="pvs-amount" type="text" inputmode="numeric" autocomplete="off"
+              [value]="formattedAmount" (input)="onAmountInput($event)" placeholder="Ej: 20.000" />
+            <span class="unit">{{ currencySymbol }}</span>
+          </div>
+          @if (exceedsDebt) {
+            <small class="field-help warn">Con este importe cancelas toda la hipoteca; lo que sobra
+              ({{ result!.leftoverAfterPayoff | currencyConvert }}) iría también a la cuenta.</small>
+          }
+        </div>
+
+        <div class="field">
+          <span class="label" id="pvs-strategy-label">Si amortizas, ¿qué reduces?</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="pvs-strategy-label">
+            <button type="button" role="radio" [attr.aria-checked]="form.strategy === 'term'"
+              [class.active]="form.strategy === 'term'" (click)="setStrategy('term')">Plazo</button>
+            <button type="button" role="radio" [attr.aria-checked]="form.strategy === 'payment'"
+              [class.active]="form.strategy === 'payment'" (click)="setStrategy('payment')">Cuota</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="pvs-fee">Comisión por amortización anticipada</label>
+          <div class="input-wrap">
+            <input id="pvs-fee" type="number" inputmode="decimal" min="0" max="5" step="0.05"
+              [(ngModel)]="form.prepaymentFee" (ngModelChange)="onFieldChange()" placeholder="0" />
+            <span class="unit">%</span>
+          </div>
+          <small class="field-help">Mira tu escritura. Por ley: máx. 0,25 % en variable (3 primeros años) o 0,15 % (5 primeros años); en fija, 2 % los 10 primeros años y 1,5 % después.</small>
+        </div>
+      </section>
+
+      <!-- Savings account -->
+      <section class="pvs-card">
+        <h3><span aria-hidden="true">🏦</span> Cuenta remunerada</h3>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="pvs-savings-rate">Rentabilidad (TIN)</label>
+            <div class="input-wrap">
+              <input id="pvs-savings-rate" type="number" inputmode="decimal" min="0" step="0.01"
+                [(ngModel)]="form.savingsRate" (ngModelChange)="onFieldChange()" placeholder="Ej: 2" />
+              <span class="unit">%</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="pvs-tax">Retención IRPF</label>
+            <select id="pvs-tax" class="select" [(ngModel)]="form.taxRate" (ngModelChange)="onFieldChange()">
+              @for (b of taxBrackets; track b.rate) {
+                <option [ngValue]="b.rate">{{ b.label }}</option>
+              }
+            </select>
+          </div>
+        </div>
+
+        @if (form.savingsRate !== null) {
+          <p class="derived">Rentabilidad neta tras impuestos: <strong>{{ netSavingsRate | number:'1.2-2' }} %</strong></p>
+        }
+
+        <label class="check">
+          <input type="checkbox" [(ngModel)]="form.hasPromo" (ngModelChange)="onFieldChange()" />
+          <span>Es una promoción: el tipo baja pasado un tiempo</span>
+        </label>
+
+        @if (form.hasPromo) {
+          <div class="field-row promo">
+            <div class="field">
+              <label for="pvs-promo-months">Duración de la promoción</label>
+              <div class="input-wrap">
+                <input id="pvs-promo-months" type="number" inputmode="numeric" min="1" step="1"
+                  [(ngModel)]="form.promoMonths" (ngModelChange)="onFieldChange()" placeholder="12" />
+                <span class="unit">meses</span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="pvs-after-rate">TIN después</label>
+              <div class="input-wrap">
+                <input id="pvs-after-rate" type="number" inputmode="decimal" min="0" step="0.01"
+                  [(ngModel)]="form.rateAfterPromo" (ngModelChange)="onFieldChange()" placeholder="Ej: 0,5" />
+                <span class="unit">%</span>
+              </div>
+            </div>
+          </div>
+        }
+      </section>
+    </div>
+
+    <!-- ================= RESULTS ================= -->
+    <div class="pvs-results" aria-live="polite">
+      @if (result; as r) {
+        <!-- Verdict -->
+        <section class="verdict" [class.prepay]="r.winner === 'prepay'" [class.save]="r.winner === 'save'">
+          <span class="verdict-icon" aria-hidden="true">{{ r.winner === 'prepay' ? '🏠' : r.winner === 'save' ? '🏦' : '⚖️' }}</span>
+          <div>
+            <p class="verdict-kicker">Al final de tu hipoteca ({{ remainingTermLabel }})</p>
+            @switch (r.winner) {
+              @case ('prepay') {
+                <h3>Te compensa <span class="nowrap">amortizar</span></h3>
+                <p class="verdict-amount">Tendrías <strong>{{ r.advantage | currencyConvert:0 }}</strong> más que dejándolo en la cuenta</p>
+              }
+              @case ('save') {
+                <h3>Te compensa la <span class="nowrap">cuenta remunerada</span></h3>
+                <p class="verdict-amount">Tendrías <strong>{{ -r.advantage | currencyConvert:0 }}</strong> más que amortizando</p>
+              }
+              @default {
+                <h3>Da prácticamente igual</h3>
+                <p class="verdict-amount">Las dos opciones terminan con el mismo dinero</p>
+              }
+            }
+          </div>
+        </section>
+
+        @if (r.breakEvenSavingsRate !== null) {
+          <p class="break-even">
+            <span aria-hidden="true">⚖️</span>
+            <span>La cuenta tendría que dar más de <strong>{{ r.breakEvenSavingsRate | number:'1.2-2' }} % TIN</strong>
+            (con tu IRPF) para que compense más que amortizar.</span>
+          </p>
+        }
+
+        <!-- Side by side -->
+        <div class="compare">
+          <section class="option" [class.winner]="r.winner === 'prepay'">
+            <h4>Si amortizas</h4>
+            <dl>
+              <div><dt>Intereses de hipoteca que te ahorras</dt><dd>{{ r.mortgageInterestSaved | currencyConvert }}</dd></div>
+              @if (form.strategy === 'term') {
+                <div><dt>Terminas de pagar antes</dt><dd>{{ monthsSavedLabel }}</dd></div>
+              } @else {
+                <div><dt>Nueva cuota</dt><dd>{{ r.newPayment | currencyConvert }} <small>(−{{ r.currentPayment - r.newPayment | currencyConvert }})</small></dd></div>
+              }
+              @if (r.feePaid > 0) {
+                <div><dt>Comisión del banco</dt><dd class="neg">−{{ r.feePaid | currencyConvert }}</dd></div>
+              }
+              <div>
+                <dt>Intereses netos de ahorrar {{ form.strategy === 'term' ? 'las cuotas que ya no pagas' : 'la diferencia de cuota' }}</dt>
+                <dd>{{ r.prepaySavingsInterest | currencyConvert }}</dd>
+              </div>
+            </dl>
+            <p class="option-total">Patrimonio al final <strong>{{ r.prepayFinalWorth | currencyConvert:0 }}</strong></p>
+          </section>
+
+          <section class="option" [class.winner]="r.winner === 'save'">
+            <h4>Si lo dejas en la cuenta</h4>
+            <dl>
+              <div><dt>Intereses brutos</dt><dd>{{ r.savingsGrossInterest | currencyConvert }}</dd></div>
+              <div><dt>Retención IRPF ({{ form.taxRate }} %)</dt><dd class="neg">−{{ r.savingsTax | currencyConvert }}</dd></div>
+              <div><dt>Intereses netos</dt><dd>{{ r.savingsNetInterest | currencyConvert }}</dd></div>
+              <div><dt>Cuota que sigues pagando</dt><dd>{{ r.currentPayment | currencyConvert }}</dd></div>
+            </dl>
+            <p class="option-total">Patrimonio al final <strong>{{ r.saveFinalWorth | currencyConvert:0 }}</strong></p>
+          </section>
+        </div>
+        <p class="method-note">
+          Patrimonio = dinero en la cuenta − deuda pendiente. En los dos casos pagas lo mismo cada mes:
+          {{ form.strategy === 'term'
+            ? 'al amortizar, cuando acabas la hipoteca la cuota que ya no pagas va a la cuenta.'
+            : 'al amortizar, lo que te ahorras de cuota va a la cuenta.' }}
+        </p>
+      } @else {
+        <div class="empty">
+          <span aria-hidden="true">🧮</span>
+          <p>Completa los datos para ver la comparación.</p>
+        </div>
+      }
+
+      <!-- Chart: always in the DOM so its width can be measured -->
+      <section class="pvs-card chart-card" [hidden]="!result">
+        <h3 class="chart-title">Ventaja de amortizar, año a año</h3>
+        <ul class="legend">
+          <li><span class="swatch pos"></span>Amortizar va ganando</li>
+          <li><span class="swatch neg"></span>La cuenta va ganando</li>
+        </ul>
+
+        <div class="chart-host" #chartHost (mouseleave)="hoveredBar = null">
+          @if (bars.length) {
+            <svg [attr.viewBox]="'0 0 ' + chartWidth + ' ' + chartHeight" [attr.width]="chartWidth" [attr.height]="chartHeight"
+              role="img" aria-label="Diferencia de patrimonio entre amortizar y ahorrar al final de cada año">
+              @for (t of yTicks; track t.value) {
+                <line class="grid" [attr.x1]="chartPad.left" [attr.x2]="chartWidth - chartPad.right" [attr.y1]="t.y" [attr.y2]="t.y" />
+                <text class="axis-label" [attr.x]="chartPad.left - 8" [attr.y]="t.y" text-anchor="end" dominant-baseline="middle">{{ formatAxis(t.value) }}</text>
+              }
+              @for (b of bars; track b.year; let i = $index) {
+                <path class="bar" [class.pos]="b.positive" [class.neg]="!b.positive" [class.dim]="hoveredBar && hoveredBar !== b" [attr.d]="b.path" />
+                @if (showXLabel(b, i)) {
+                  <text class="axis-label" [attr.x]="b.x + b.width / 2" [attr.y]="chartHeight - 8" text-anchor="middle">{{ b.year }}</text>
+                }
+                <!-- Hit target: the whole column, taller than the bar -->
+                <rect class="hit" [attr.x]="b.x - 1" [attr.y]="chartPad.top" [attr.width]="b.width + 2"
+                  [attr.height]="chartHeight - chartPad.top - chartPad.bottom"
+                  (mouseenter)="hoveredBar = b" (focus)="hoveredBar = b" (blur)="hoveredBar = null" tabindex="0"
+                  [attr.aria-label]="'Año ' + b.year + ': ' + (b.value | currencyConvert:0)" />
+              }
+              <line class="zero" [attr.x1]="chartPad.left" [attr.x2]="chartWidth - chartPad.right" [attr.y1]="zeroY" [attr.y2]="zeroY" />
+            </svg>
+
+            @if (hoveredBar; as hb) {
+              <div class="tooltip" [style.left.px]="tooltipLeft(hb)">
+                <strong>{{ (hb.positive ? hb.value : -hb.value) | currencyConvert:0 }}</strong>
+                <span>Año {{ hb.year }} · {{ hb.positive ? 'amortizar gana' : 'la cuenta gana' }}</span>
+              </div>
+            }
+          }
+        </div>
+        <p class="axis-caption">Años desde hoy</p>
+
+        <details class="data-table">
+          <summary>Ver los datos en tabla</summary>
+          <table>
+            <thead><tr><th scope="col">Año</th><th scope="col">Ventaja de amortizar</th></tr></thead>
+            <tbody>
+              @for (b of bars; track b.year) {
+                <tr><td>{{ b.year }}</td><td [class.neg]="!b.positive">{{ b.value | currencyConvert:0 }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </details>
+      </section>
+
+      <!-- Things the numbers don't capture -->
+      @if (result) {
+        <section class="pvs-card considerations">
+          <h3>Antes de decidir</h3>
+          <ul>
+            <li><strong>Liquidez:</strong> lo que amortizas no lo recuperas. Mantén un fondo de emergencia (3–6 meses de gastos) antes de amortizar.</li>
+            <li><strong>Los tipos cambian:</strong> las cuentas suelen bajar su TIN con el tiempo{{ form.hasPromo ? '' : ' (marca la opción de promoción si es tu caso)' }}, y si tu hipoteca es variable su tipo también variará.</li>
+            <li><strong>Límites de la cuenta:</strong> muchas solo remuneran hasta cierto saldo. El Fondo de Garantía de Depósitos cubre hasta 100.000 € por titular y entidad.</li>
+            <li><strong>Desgravación:</strong> si compraste antes de 2013 y aplicas la deducción por vivienda habitual, lo amortizado cuenta para el límite anual de 9.040 €, así que puede convenir repartir la amortización entre varios años. No está incluida en el cálculo.</li>
+          </ul>
+        </section>
+      }
+    </div>
+  </div>
+</div>
