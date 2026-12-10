@@ -38,8 +38,7 @@
     <div class="form-field">
       <label for="amount">Importe a financiar ({{ currencyCode }})</label>
       <div class="input-amount-wrapper">
-        <input id="amount" type="text" inputmode="numeric" autocomplete="off" [value]="formattedAmount" (input)="onAmountInput($event)" (blur)="onAmountBlur()"
-          placeholder="Ej: 140.000" />
+        <input id="amount" appAmount formControlName="amount" placeholder="Ej: 140.000" />
         <span class="input-currency-badge">{{ currencySymbol }}</span>
       </div>
       @if (mortgageForm.get('amount')?.invalid && mortgageForm.get('amount')?.touched) {
@@ -48,7 +47,7 @@
         <small>Este campo es obligatorio</small>
         }
         @if (mortgageForm.get('amount')?.errors?.['min']) {
-        <small>El importe mínimo es 1.000 {{ currencySymbol }}</small>
+        <small>El importe mínimo es {{ 1000 | currencyConvert }}</small>
         }
       </div>
       }

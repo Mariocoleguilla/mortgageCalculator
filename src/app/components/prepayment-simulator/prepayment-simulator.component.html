@@ -1,0 +1,194 @@
+<div class="tool-page sim-page">
+  <app-back-button></app-back-button>
+
+  <header class="tool-header">
+    <h2>Amortización anticipada</h2>
+    <p class="subtitle">Calcula cuánto ahorras adelantando dinero a tu hipoteca, de una vez o con cada cuota.</p>
+  </header>
+
+  <div class="tool-grid">
+    <!-- Inputs -->
+    <div class="tool-col">
+      <section class="tool-card">
+        <div class="card-head">
+          <h3>Tu situación</h3>
+          @if (source === 'custom') {
+            <button type="button" class="link-btn" (click)="resetCapital()">Restablecer</button>
+          }
+        </div>
+        <p class="card-hint">
+          @switch (source) {
+            @case ('installment') { Capital tras tu cuota actual, la <strong>#{{ sourcePeriod }}</strong>. <button type="button" class="link-btn" (click)="goToTable()">Cambiar cuota</button> }
+            @case ('start') { Capital al inicio del préstamo. <button type="button" class="link-btn" (click)="goToTable()">Elige tu cuota actual en la tabla</button> para afinar. }
+            @default { Capital introducido a mano. }
+          }
+        </p>
+
+        <div class="field">
+          <label for="sim-capital">Capital pendiente</label>
+          <div class="input-wrap">
+            <input id="sim-capital" appAmount [(ngModel)]="capital" (ngModelChange)="onCapitalChange()" placeholder="Ej: 150.000" />
+            <span class="unit">{{ currencySymbol }}</span>
+          </div>
+        </div>
+
+        @if (result || capital) {
+          <p class="derived">
+            Cuota actual <strong>{{ position.payment | currencyConvert }}</strong>
+            @if (result) { · quedan <strong>{{ formatPeriods(result.before.periods) }}</strong> }
+          </p>
+        }
+      </section>
+
+      <section class="tool-card">
+        <h3>Tu amortización</h3>
+
+        <div class="field">
+          <span class="label" id="sim-kind-label">Tipo de aportación</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="sim-kind-label">
+            <button type="button" role="radio" [attr.aria-checked]="kind === 'single'" [class.active]="kind === 'single'" (click)="setKind('single')">Pago único</button>
+            <button type="button" role="radio" [attr.aria-checked]="kind === 'recurring'" [class.active]="kind === 'recurring'" (click)="setKind('recurring')">Pago periódico</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="sim-extra">{{ kind === 'single' ? 'Importe a amortizar' : 'Extra en cada cuota' }}</label>
+          <div class="input-wrap">
+            <input id="sim-extra" appAmount [(ngModel)]="extra" (ngModelChange)="recalculate()" [placeholder]="kind === 'single' ? 'Ej: 10.000' : 'Ej: 100'" />
+            <span class="unit">{{ currencySymbol }}{{ kind === 'recurring' ? ' ' + perPeriodLabel : '' }}</span>
+          </div>
+          @if (kind === 'recurring') {
+            <small class="field-help">Pagas tu cuota más este importe, que va entero a capital. El plazo se acorta.</small>
+          }
+        </div>
+
+        @if (kind === 'single') {
+          <div class="field">
+            <span class="label" id="sim-strategy-label">¿Qué quieres reducir?</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="sim-strategy-label">
+              <button type="button" role="radio" [attr.aria-checked]="strategy === 'term'" [class.active]="strategy === 'term'" (click)="setStrategy('term')">Plazo</button>
+              <button type="button" role="radio" [attr.aria-checked]="strategy === 'payment'" [class.active]="strategy === 'payment'" (click)="setStrategy('payment')">Cuota</button>
+            </div>
+            <small class="field-help">
+              {{ strategy === 'term'
+                ? 'Sigues pagando la misma cuota y terminas antes. Es lo que más intereses ahorra.'
+                : 'Terminas en la misma fecha pagando menos cada mes.' }}
+            </small>
+          </div>
+        }
+      </section>
+    </div>
+
+    <!-- Results -->
+    <div class="tool-col" aria-live="polite">
+      @if (result; as r) {
+        <section class="tool-card verdict">
+          <span class="verdict-label">Te ahorras en intereses</span>
+          <span class="verdict-value">{{ r.interestSaved | currencyConvert }}</span>
+          <p class="verdict-detail">
+            @if (r.paidOff) {
+              Con este importe cancelas la hipoteca por completo.
+            } @else if (kind === 'single' && strategy === 'payment') {
+              Tu cuota baja de <strong>{{ r.before.payment | currencyConvert }}</strong> a
+              <strong>{{ r.after.payment | currencyConvert }}</strong>
+              ({{ r.after.payment - r.before.payment | currencyConvert }}).
+            } @else if (kind === 'single') {
+              Terminas de pagar <strong>{{ formatPeriods(r.periodsSaved) }}</strong> antes, con la misma cuota.
+            } @else {
+              Pagando <strong>{{ r.after.payment | currencyConvert }}</strong> en cada cuota terminas
+              <strong>{{ formatPeriods(r.periodsSaved) }}</strong> antes.
+            }
+          </p>
+        </section>
+
+        <section class="tool-card">
+          <h3>Antes y después</h3>
+          <div class="table-scroll">
+            <table class="compare-table">
+              <thead>
+                <tr><th scope="col"></th><th scope="col">Sin amortizar</th><th scope="col">Amortizando</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Cuota</th>
+                  <td>{{ r.before.payment | currencyConvert }}</td>
+                  <td>{{ r.after.payment | currencyConvert }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Tiempo restante</th>
+                  <td>{{ formatPeriods(r.before.periods) }}</td>
+                  <td>{{ formatPeriods(r.after.periods) }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Intereses pendientes</th>
+                  <td>{{ r.before.interest | currencyConvert }}</td>
+                  <td class="good">{{ r.after.interest | currencyConvert }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">{{ kind === 'single' ? 'Aportación' : 'Aportación extra total' }}</th>
+                  <td>–</td>
+                  <td>{{ r.extraPaid | currencyConvert }}</td>
+                </tr>
+                <tr class="total-row">
+                  <th scope="row">Total por pagar</th>
+                  <td>{{ r.before.total | currencyConvert }}</td>
+                  <td>{{ r.after.total | currencyConvert }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        @if (beforeLine) {
+          <section class="tool-card">
+            <h3>Capital pendiente</h3>
+            <div class="legend">
+              <span><i class="swatch before"></i>Sin amortizar</span>
+              <span><i class="swatch after"></i>Amortizando</span>
+              @if (reviewX !== null) { <span><i class="swatch review"></i>Revisión del tipo</span> }
+            </div>
+            <div class="chart" #chartHost>
+              <svg [attr.width]="chartWidth" [attr.height]="chartHeight" role="img"
+                [attr.aria-label]="'Capital pendiente: sin amortizar se termina en ' + formatPeriods(r.before.periods) + ', amortizando en ' + formatPeriods(r.after.periods)">
+                @for (t of yTicks; track t.value) {
+                  <line class="grid" [attr.x1]="pad.left" [attr.x2]="chartWidth - pad.right" [attr.y1]="t.y" [attr.y2]="t.y" />
+                  <text class="axis" [attr.x]="pad.left - 8" [attr.y]="t.y + 4" text-anchor="end">{{ formatAxis(t.value) }}</text>
+                }
+                @for (t of xTicks; track t.label) {
+                  <text class="axis" [attr.x]="t.x" [attr.y]="chartHeight - 8" text-anchor="middle">{{ t.label }}</text>
+                }
+                @if (reviewX !== null) {
+                  <line class="review" [attr.x1]="reviewX" [attr.x2]="reviewX" [attr.y1]="pad.top" [attr.y2]="chartHeight - pad.bottom" />
+                }
+                <path class="line before" [attr.d]="beforeLine.path" />
+                @if (afterLine) {
+                  <path class="line after" [attr.d]="afterLine.path" />
+                  <circle class="end after" [attr.cx]="afterLine.endX" [attr.cy]="afterLine.endY" r="4" />
+                }
+                <circle class="end before" [attr.cx]="beforeLine.endX" [attr.cy]="beforeLine.endY" r="4" />
+              </svg>
+            </div>
+          </section>
+        }
+
+        @if (isVariable) {
+          <p class="note">
+            <span aria-hidden="true">📈</span>
+            <span>
+              Hipoteca {{ mortgage?.rateType === 'mixed' ? 'mixta' : 'variable' }} con {{ variableFormula }} y Euríbor al
+              {{ mortgage?.euribor | number:'1.0-3' }} %.
+              @if (reviewPeriod !== null) {
+                En la revisión (cuota {{ reviewPeriod }}) el banco recalcula la cuota con el capital y el plazo que te queden.
+              }
+            </span>
+          </p>
+        }
+      } @else {
+        <section class="tool-card empty">
+          <span class="empty-icon" aria-hidden="true">📉</span>
+          <p>{{ capital ? 'Introduce un importe para ver cuánto ahorras.' : 'Introduce el capital pendiente.' }}</p>
+        </section>
+      }
+    </div>
+  </div>
+</div>

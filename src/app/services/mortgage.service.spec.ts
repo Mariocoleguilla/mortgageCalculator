@@ -30,7 +30,7 @@ describe('MortgageService', () => {
   it('should start without mortgage data', () => {
     createService();
     expect(service.hasMortgageData).toBeFalse();
-    expect(service.formData.value).toEqual({});
+    expect(service.formData.value).toBeNull();
   });
 
   it('should store form data in memory and in sessionStorage', () => {
@@ -146,7 +146,7 @@ describe('MortgageService', () => {
       db.cloudData = { mortgage: { ...SAMPLE_MORTGAGE, amount: 250000 }, savings: null, installment: null };
       await login();
 
-      expect(service.formData.value.amount).toBe(250000);
+      expect(service.formData.value?.amount).toBe(250000);
       expect(service.selectedInstallment.value).toBeNull();
       expect(db.saveSelectedInstallment).not.toHaveBeenCalled();
     });
@@ -222,13 +222,13 @@ describe('MortgageService', () => {
   it('should wipe everything on clearFormData', () => {
     createService();
     service.setFormData(SAMPLE_MORTGAGE);
-    service.setSelectedInstallment({ period: 1 });
+    service.setSelectedInstallment({ period: 1, remainingCapital: 179000 });
     service.setSavingsData({ monthlySalary: 2000 });
 
     service.clearFormData();
 
     expect(service.hasMortgageData).toBeFalse();
-    expect(service.formData.value).toEqual({});
+    expect(service.formData.value).toBeNull();
     expect(service.selectedInstallment.value).toBeNull();
     expect(service.savingsData.value).toBeNull();
     expect(sessionStorage.length).toBe(0);

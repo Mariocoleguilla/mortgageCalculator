@@ -186,7 +186,7 @@ $border: var(--border-color)
   border: 1px solid #fde68a
   border-radius: var(--radius-sm)
 
-  html.dark &
+  :host-context(html.dark) &
     background: #422006
     border-color: #78350f
     color: #fef08a
@@ -270,7 +270,7 @@ table
   &.rate-change .col-rate
     color: #1d4ed8
     font-weight: 700
-    html.dark &
+    :host-context(html.dark) &
       color: #93c5fd
 
   &:first-child td

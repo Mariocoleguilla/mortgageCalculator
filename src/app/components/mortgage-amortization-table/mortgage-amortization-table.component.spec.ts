@@ -90,7 +90,7 @@ describe('MortgageAmortizationTableComponent', () => {
     await setup();
     (el.querySelector('tbody tr:nth-child(3)') as HTMLElement).click();
 
-    expect(mortgageService.selectedInstallment.value.period).toBe(3);
+    expect(mortgageService.selectedInstallment.value?.period).toBe(3);
     expect(router.navigate).toHaveBeenCalledWith(['/simulator']);
   });
 

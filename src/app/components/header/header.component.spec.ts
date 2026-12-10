@@ -17,8 +17,7 @@ describe('HeaderComponent', () => {
     document.documentElement.classList.remove('dark');
 
     await TestBed.configureTestingModule({
-      declarations: [HeaderComponent],
-      imports: [FormsModule, CurrencyConvertPipe],
+      imports: [HeaderComponent],
       providers: [provideRouter([]), ...provideFirebaseFakes()],
     }).compileComponents();
 

@@ -25,6 +25,8 @@ describe('PrepayVsSaveComponent', () => {
     component = fixture.componentInstance;
     el = fixture.nativeElement;
     fixture.detectChanges();
+    await fixture.whenStable(); // ngModel writes the inputs asynchronously
+    fixture.detectChanges();
   }
 
   function type(selector: string, value: string): void {

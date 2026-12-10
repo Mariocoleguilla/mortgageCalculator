@@ -141,6 +141,7 @@ export class SavingsCalculatorComponent implements OnInit, OnDestroy {
   /** Current payment: the one after the selected installment (variable rates change it), or the first one. */
   calculateMortgagePayment(): void {
     const mortgage = this.mortgageService.formData.value;
+    if (!mortgage) return;
     const schedule = buildSchedule(mortgage);
     const installment = this.mortgageService.selectedInstallment.value;
     this.paymentFromPeriod = installment?.period ?? null;

@@ -28,6 +28,7 @@ describe('FormMortgageComponent', () => {
     input.value = value;
     input.setSelectionRange(value.length, value.length);
     input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
     fixture.detectChanges();
   }
 
@@ -98,7 +99,8 @@ describe('FormMortgageComponent', () => {
     expect(component.mortgageForm.value).toEqual({
       ...SAMPLE_MORTGAGE, rateType: 'fixed', fixedYears: null, spread: null, euribor: null,
     });
-    expect(component.formattedAmount).toBe('180.000');
+    await fixture.whenStable();
+    expect((el.querySelector('#amount') as HTMLInputElement).value).toBe('180.000');
   });
 
   describe('variable and mixed mortgages', () => {
@@ -146,7 +148,7 @@ describe('FormMortgageComponent', () => {
       expect(el.querySelector('#interestRate')).toBeNull();
       expect(component.mortgageForm.valid).toBeTrue();
       component.submitForm();
-      expect(mortgageService.formData.value.interestRate).toBe(2.95);
+      expect(mortgageService.formData.value?.interestRate).toBe(2.95);
     });
 
     it('should default mixed mortgages to 10 fixed years and reject fixed periods as long as the term', async () => {

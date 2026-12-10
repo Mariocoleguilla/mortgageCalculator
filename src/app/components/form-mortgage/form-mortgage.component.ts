@@ -7,6 +7,7 @@ import { CurrencyService } from 'src/app/services/currency.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { Subscription } from 'rxjs';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
+import { AmountInputDirective } from 'src/app/shared/amount-input.directive';
 import { FormMortgage, RateType } from 'src/app/models/form-mortgage/form-mortgage.module';
 import { buildSchedule, fixedPeriods, rateTypeOf, totalPeriods, variableRate } from 'src/app/services/mortgage-schedule';
 
@@ -37,21 +38,18 @@ function fixedYearsWithinTerm(group: AbstractControl): ValidationErrors | null {
 @Component({
     selector: 'app-form-mortgage',
     standalone: true,
-    imports: [CommonModule, ReactiveFormsModule, CurrencyConvertPipe],
+    imports: [CommonModule, ReactiveFormsModule, CurrencyConvertPipe, AmountInputDirective],
     templateUrl: './form-mortgage.component.html',
     styleUrls: ['./form-mortgage.component.sass']
 })
 export class FormMortgageComponent implements OnInit, OnDestroy {
 
   mortgageForm: FormGroup;
-  formattedAmount: string = '';
   showWarning = false;
   user: any = null;
   private warningSubscription!: Subscription;
-  private currencySub!: Subscription;
   private authSub!: Subscription;
   private hasMortgageDataSub!: Subscription;
-  private previousRate = 1;
 
   readonly rateTypeOptions: { value: RateType; label: string }[] = [
     { value: 'fixed', label: 'Fija' },
@@ -152,13 +150,11 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
       }
     });
 
-    // Load existing data from session if available
+    // Load existing data from session if available (amounts are kept in EUR, the field shows the active currency)
     const existing = this.mortgageService.formData.value;
-    const rate = this.currencyService.exchangeRate;
     if (existing && existing.amount) {
-      const amountInCurrency = Math.round(existing.amount * rate);
       this.mortgageForm.patchValue({
-        amount: amountInCurrency,
+        amount: existing.amount,
         interestRate: existing.interestRate,
         years: existing.years,
         periodsPerYear: existing.periodsPerYear ?? 12,
@@ -167,71 +163,11 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
         spread: existing.spread ?? null,
         euribor: existing.euribor ?? null,
       });
-      this.formattedAmount = this.formatNumber(amountInCurrency);
     }
-
-    this.previousRate = rate;
 
     this.applyRateValidators();
     this.rateTypeSub = this.mortgageForm.valueChanges.subscribe(() => this.applyRateValidators());
 
-    // Listen to currency changes to convert the typed amount in real-time
-    this.currencySub = this.currencyService.exchangeRate$.subscribe(newRate => {
-      if (newRate === this.previousRate) return;
-
-      const currentAmount = this.mortgageForm.get('amount')?.value;
-      if (currentAmount) {
-        const newAmount = Math.round((currentAmount / this.previousRate) * newRate);
-        this.mortgageForm.patchValue({ amount: newAmount }, { emitEvent: false });
-        this.formattedAmount = this.formatNumber(newAmount);
-      }
-      this.previousRate = newRate;
-    });
-  }
-
-  formatNumber(value: number | string): string {
-    if (value === null || value === undefined || value === '') return '';
-    const cleanValue = value.toString().replace(/\D/g, '');
-    if (!cleanValue) return '';
-    return Number(cleanValue).toLocaleString('de-DE');
-  }
-
-  onAmountInput(event: any): void {
-    const inputElement = event.target;
-    const originalValue = inputElement.value;
-    const selectionStart = inputElement.selectionStart;
-
-    const cleanVal = originalValue.replace(/\D/g, '');
-    const numericValue = cleanVal ? parseInt(cleanVal, 10) : null;
-
-    this.mortgageForm.patchValue({ amount: numericValue }, { emitEvent: false });
-    this.mortgageForm.get('amount')?.markAsTouched();
-
-    const formatted = this.formatNumber(cleanVal);
-    this.formattedAmount = formatted;
-    inputElement.value = formatted;
-
-    let digitsBeforeCursor = 0;
-    for (let i = 0; i < selectionStart; i++) {
-      if (/\d/.test(originalValue[i])) {
-        digitsBeforeCursor++;
-      }
-    }
-
-    let newCursorPosition = 0;
-    let digitsCount = 0;
-    while (digitsCount < digitsBeforeCursor && newCursorPosition < formatted.length) {
-      if (/\d/.test(formatted[newCursorPosition])) {
-        digitsCount++;
-      }
-      newCursorPosition++;
-    }
-
-    inputElement.setSelectionRange(newCursorPosition, newCursorPosition);
-  }
-
-  onAmountBlur(): void {
-    this.mortgageForm.get('amount')?.markAsTouched();
   }
 
   submitForm(): void {
@@ -243,7 +179,6 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.warningSubscription?.unsubscribe();
-    this.currencySub?.unsubscribe();
     this.authSub?.unsubscribe();
     this.hasMortgageDataSub?.unsubscribe();
     this.rateTypeSub?.unsubscribe();
@@ -262,14 +197,14 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Mortgage as stored by the app (amount in base currency), or null while incomplete.
+   * Mortgage as stored by the app, or null while incomplete.
    * Variable-rate fields are only kept for variable/mixed mortgages.
    */
   private toMortgage(v: any): FormMortgage | null {
     const type: RateType = v.rateType ?? 'fixed';
     if (!v.amount || v.amount < 1000 || !v.years || v.years < 1 || !v.periodsPerYear) return null;
     const base = {
-      amount: this.currencyService.convertToBase(v.amount),
+      amount: v.amount,
       years: v.years,
       periodsPerYear: v.periodsPerYear,
     };
@@ -291,7 +226,7 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
 
   /** Live payment summary, or null while the form is incomplete. */
   get preview(): MortgagePreview | null {
-    const key = JSON.stringify(this.mortgageForm.value) + this.currencyService.exchangeRate;
+    const key = JSON.stringify(this.mortgageForm.value);
     if (this.previewCache?.key !== key) {
       this.previewCache = { key, value: this.computePreview() };
     }

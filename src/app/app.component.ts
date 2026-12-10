@@ -1,20 +1,23 @@
 import { Component, HostListener } from '@angular/core';
-import { NavigationEnd, Router } from '@angular/router';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { HeaderComponent } from './components/header/header.component';
+import { FooterComponent } from './components/footer/footer.component';
+import { SidebarComponent } from './components/sidebar/sidebar.component';
 import { filter } from 'rxjs';
 
 @Component({
     selector: 'app-root',
     templateUrl: './app.component.html',
     styleUrls: ['./app.component.sass'],
-    standalone: false
+    standalone: true,
+    imports: [RouterOutlet, HeaderComponent, FooterComponent, SidebarComponent],
 })
 export class AppComponent {
   isSidebarOpen = false;
 
   constructor(router: Router) {
-    // Scroll to top on every page change and close the drawer on small screens
+    // Close the drawer on small screens after navigating (scrolling to top is done by the router)
     router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => {
-      window.scrollTo({ top: 0 });
       if (window.innerWidth < 1024) {
         this.isSidebarOpen = false;
       }

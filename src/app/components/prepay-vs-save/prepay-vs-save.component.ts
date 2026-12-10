@@ -6,6 +6,10 @@ import { combineLatest, Subscription } from 'rxjs';
 import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService } from 'src/app/services/currency.service';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
+import { AmountInputDirective } from 'src/app/shared/amount-input.directive';
+import { formatMonths, niceTicks } from 'src/app/shared/format';
+
+export { formatMonths, niceTicks };
 import { BackButtonComponent } from 'src/app/components/back-button/back-button.component';
 import {
   annuityPayment,
@@ -67,7 +71,7 @@ export const SAVINGS_TAX_BRACKETS = [
 @Component({
   selector: 'app-prepay-vs-save',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, CurrencyConvertPipe, BackButtonComponent],
+  imports: [CommonModule, FormsModule, RouterModule, CurrencyConvertPipe, BackButtonComponent, AmountInputDirective],
   templateUrl: './prepay-vs-save.component.html',
   styleUrls: ['./prepay-vs-save.component.sass'],
 })
@@ -97,10 +101,6 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   /** Where the remaining capital/term were taken from, for the hint under the inputs. */
   source: 'installment' | 'start' | 'custom' = 'start';
   sourcePeriod: number | null = null;
-
-  /** Formatted (thousand separators) values shown in the amount inputs, in the active currency. */
-  formattedCapital = '';
-  formattedAmount = '';
 
   result: PrepayVsSaveResult | null = null;
 
@@ -151,13 +151,9 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
           }
           this.applyMortgageSituation();
-          this.refreshFormattedAmounts();
           this.recalculate();
         })
     );
-
-    // Re-format the amount inputs when the display currency changes
-    this.subs.add(this.currencyService.exchangeRate$.subscribe(() => this.refreshFormattedAmounts()));
   }
 
   ngAfterViewInit(): void {
@@ -187,6 +183,7 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   /** Takes today's situation from the selected installment (amortization table) or the mortgage start. */
   applyMortgageSituation(): void {
     const mortgage = this.mortgageService.formData.value;
+    if (!mortgage) return;
     const periodsPerYear = mortgage.periodsPerYear || 12;
     // The comparison works with monthly payments; quarterly/annual mortgages are converted to months
     const totalMonths = Math.round(mortgage.years * 12);
@@ -221,24 +218,12 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
 
   resetToMortgage(): void {
     this.applyMortgageSituation();
-    this.refreshFormattedAmounts();
     this.recalculate();
   }
 
   // ---------------------------------------------------------------------------
   // Inputs
   // ---------------------------------------------------------------------------
-
-  onCapitalInput(event: Event): void {
-    this.form.remainingCapital = this.readAmountInput(event, v => this.formattedCapital = v);
-    this.source = 'custom';
-    this.recalculate();
-  }
-
-  onAmountInput(event: Event): void {
-    this.form.amount = this.readAmountInput(event, v => this.formattedAmount = v);
-    this.recalculate();
-  }
 
   onFieldChange(markCustom = false): void {
     if (markCustom) this.source = 'custom';
@@ -248,33 +233,6 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   setStrategy(strategy: PrepayStrategy): void {
     this.form.strategy = strategy;
     this.recalculate();
-  }
-
-  /** Parses a "180.000"-style input in the active currency, re-formats it and returns the EUR value. */
-  private readAmountInput(event: Event, setFormatted: (v: string) => void): number | null {
-    const input = event.target as HTMLInputElement;
-    const digits = input.value.replace(/\D/g, '');
-    const value = digits ? parseInt(digits, 10) : null;
-    const formatted = value === null ? '' : value.toLocaleString('de-DE');
-    setFormatted(formatted);
-
-    // Keep the caret next to the same digit after re-formatting
-    const digitsBeforeCaret = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
-    input.value = formatted;
-    let caret = 0;
-    for (let seen = 0; caret < formatted.length && seen < digitsBeforeCaret; caret++) {
-      if (/\d/.test(formatted[caret])) seen++;
-    }
-    input.setSelectionRange(caret, caret);
-
-    return value === null ? null : this.currencyService.convertToBase(value);
-  }
-
-  private refreshFormattedAmounts(): void {
-    const rate = this.currencyService.exchangeRate;
-    const fmt = (eur: number | null) => eur === null ? '' : Math.round(eur * rate).toLocaleString('de-DE');
-    this.formattedCapital = fmt(this.form.remainingCapital);
-    this.formattedAmount = fmt(this.form.amount);
   }
 
   // ---------------------------------------------------------------------------
@@ -449,34 +407,6 @@ function withoutMortgageFields<T extends object>(form: T): Partial<UserFields> {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
-}
-
-/** "25 años y 3 meses", "8 meses", "1 año". */
-export function formatMonths(total: number): string {
-  const months = Math.max(0, Math.round(total));
-  const y = Math.floor(months / 12);
-  const m = months % 12;
-  const years = y ? `${y} ${y === 1 ? 'año' : 'años'}` : '';
-  const rest = m ? `${m} ${m === 1 ? 'mes' : 'meses'}` : '';
-  if (years && rest) return `${years} y ${rest}`;
-  return years || rest || '0 meses';
-}
-
-/** Round axis ticks (1/2/5 × 10^n) that include 0 and cover [min, max]. */
-export function niceTicks(min: number, max: number, target = 4): number[] {
-  if (min === max) {
-    max = min + 1;
-  }
-  const raw = (max - min) / target;
-  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1, 2, 5, 10].map(f => f * pow).find(s => s >= raw) ?? 10 * pow;
-  const start = Math.floor(min / step) * step;
-  const end = Math.ceil(max / step) * step;
-  const ticks: number[] = [];
-  for (let v = start; v <= end + step / 2; v += step) {
-    ticks.push(Math.abs(v) < step / 1e6 ? 0 : v);
-  }
-  return ticks;
 }
 
 /** Bar from the zero line to `yValue` with rounded corners only on the data end. */

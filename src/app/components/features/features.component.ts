@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { MortgageService } from 'src/app/services/mortgage.service';
+import { FormMortgage } from 'src/app/models/form-mortgage/form-mortgage.module';
 
 @Component({
   selector: 'app-features',
@@ -11,7 +12,7 @@ import { MortgageService } from 'src/app/services/mortgage.service';
   styleUrls: ['./features.component.sass']
 })
 export class FeaturesComponent implements OnInit {
-  formData: any = null;
+  formData: FormMortgage | null = null;
 
   features = [
     {
@@ -25,18 +26,10 @@ export class FeaturesComponent implements OnInit {
     {
       id: 'amortization-simulator',
       icon: '📉',
-      title: 'Simulador de Amortización',
-      description: 'Simula el impacto de una amortización anticipada sobre tu hipoteca y descubre cuánto puedes ahorrar en intereses.',
+      title: 'Amortización anticipada',
+      description: 'Simula un pago único o un extra en cada cuota, reduciendo plazo o cuota, y descubre cuánto ahorras en intereses.',
       route: '/simulator',
       color: '#2196f3'
-    },
-    {
-      id: 'recurring-simulator',
-      icon: '🔄',
-      title: 'Simulador de Cuota Recurrente',
-      description: 'Calcula el ahorro de aumentar tu cuota mensual con un pago extra periódico y ve cómo se reduce el plazo de tu hipoteca.',
-      route: '/recurring-simulator',
-      color: '#9c27b0'
     },
     {
       id: 'prepay-vs-save',

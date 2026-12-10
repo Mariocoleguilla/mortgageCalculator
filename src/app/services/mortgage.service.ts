@@ -2,7 +2,11 @@ import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { AuthService } from './auth.service';
 import { DbService } from './db.service';
-import { rateTypeOf } from './mortgage-schedule';
+import { rateTypeOf, ScheduleRow } from './mortgage-schedule';
+import { FormMortgage } from '../models/form-mortgage/form-mortgage.module';
+
+/** Installment picked in the amortization table (older saves only have period and capital). */
+export type SelectedInstallment = Pick<ScheduleRow, 'period' | 'remainingCapital'> & Partial<ScheduleRow>;
 
 const SESSION_KEY = 'mortgageFormData';
 const SESSION_KEY_INSTALLMENT = 'mortgageSelectedInstallment';
@@ -24,15 +28,15 @@ export class MortgageService {
     this._needsMortgageDataWarning.next(value);
   }
 
-  // Which simulator to navigate to when the user selects a table row
-  // 'one-time' → /simulator | 'recurring' → /recurring-simulator | null → /simulator (default)
-  pendingSimulatorRoute: '/simulator' | '/recurring-simulator' | '/prepay-vs-save' = '/simulator';
+  /** Tool to go back to when the user picks a row in the amortization table. */
+  pendingSimulatorRoute: '/simulator' | '/prepay-vs-save' = '/simulator';
 
-  public formData = new BehaviorSubject<any>({}); // Initial data
-  formData$ = this.formData.asObservable(); // Public Observable
+  /** The user's mortgage (amounts in EUR), or null before it is entered. */
+  public formData = new BehaviorSubject<FormMortgage | null>(null);
+  formData$ = this.formData.asObservable();
 
   // Persistently selected installment (from amortization table row click)
-  public selectedInstallment = new BehaviorSubject<any>(null);
+  public selectedInstallment = new BehaviorSubject<SelectedInstallment | null>(null);
   selectedInstallment$ = this.selectedInstallment.asObservable();
 
   // Persistently saved savings calculator data
@@ -125,7 +129,7 @@ export class MortgageService {
     }
   }
 
-  setFormData(data: any) {
+  setFormData(data: FormMortgage) {
     // An installment picked for another mortgage (amount, rate, term...) is no longer valid
     if (this.selectedInstallment.value && !sameMortgage(this.formData.value, data)) {
       this.clearSelectedInstallment();
@@ -154,7 +158,7 @@ export class MortgageService {
   }
 
   /** Saves the installment picked in the amortization table, locally and in the cloud. */
-  setSelectedInstallment(installment: any) {
+  setSelectedInstallment(installment: SelectedInstallment) {
     this.setInstallmentLocally(installment);
     const user = this.authService.currentUser;
     if (user) {
@@ -192,7 +196,7 @@ export class MortgageService {
 
   /** Clears this browser's copy only (the cloud is left untouched). */
   clearLocalData() {
-    this.formData.next({});
+    this.formData.next(null);
     sessionStorage.removeItem(SESSION_KEY);
     this._hasMortgageData.next(false);
     this.setInstallmentLocally(null);
@@ -200,7 +204,7 @@ export class MortgageService {
     sessionStorage.removeItem(SESSION_KEY_SAVINGS);
   }
 
-  private setInstallmentLocally(installment: any | null) {
+  private setInstallmentLocally(installment: SelectedInstallment | null) {
     this.selectedInstallment.next(installment);
     if (installment) {
       sessionStorage.setItem(SESSION_KEY_INSTALLMENT, JSON.stringify(installment));
@@ -220,7 +224,7 @@ export class MortgageService {
  * so a selected installment still points to the same schedule.
  * Amounts get converted to/from the display currency, so allow rounding noise.
  */
-function sameMortgage(a: any, b: any): boolean {
+function sameMortgage(a: FormMortgage | null, b: FormMortgage | null): boolean {
   if (!a?.amount || !b?.amount) return false;
   const type = rateTypeOf(a);
   const same = Math.abs(a.amount - b.amount) < 0.5
@@ -229,5 +233,5 @@ function sameMortgage(a: any, b: any): boolean {
     && (a.periodsPerYear ?? 12) === (b.periodsPerYear ?? 12)
     && type === rateTypeOf(b);
   if (!same || type === 'fixed') return same;
-  return a.fixedYears === b.fixedYears && a.spread === b.spread && a.euribor === b.euribor;
+  return a!.fixedYears === b!.fixedYears && a!.spread === b!.spread && a!.euribor === b!.euribor;
 }

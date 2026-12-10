@@ -1,0 +1,190 @@
+// Chart colors: neutral "before" vs brand "after" (contrast ≥ 3:1 on the card in both themes)
+:host
+  --line-before: #64748b
+  --line-after: #16a34a
+  --review: #3b82f6
+  display: block
+
+:host-context(html.dark)
+  --line-before: #94a3b8
+  --line-after: #4ade80
+  --review: #60a5fa
+
+.sim-page
+  > app-back-button
+    align-self: flex-start
+
+// ---- Verdict ----
+.verdict
+  display: flex
+  flex-direction: column
+  gap: 0.25rem
+  border-color: color-mix(in srgb, var(--line-after) 45%, var(--border-color))
+  background: color-mix(in srgb, var(--line-after) 8%, var(--card-bg))
+
+.verdict-label
+  font-size: 0.75rem
+  font-weight: 700
+  text-transform: uppercase
+  letter-spacing: 0.05em
+  color: var(--text-muted)
+
+.verdict-value
+  font-size: clamp(1.8rem, 5vw, 2.3rem)
+  font-weight: 800
+  line-height: 1.15
+  color: var(--line-after)
+
+.verdict-detail
+  margin: 0.25rem 0 0
+  font-size: 0.92rem
+  color: var(--text-muted)
+  strong
+    color: var(--text-main)
+    white-space: nowrap
+
+// ---- Before / after ----
+.table-scroll
+  overflow-x: auto
+
+.compare-table
+  width: 100%
+  border-collapse: collapse
+  font-size: 0.9rem
+
+  th, td
+    padding: 0.55rem 0.5rem
+    text-align: right
+    border-bottom: 1px solid var(--border-color)
+    white-space: nowrap
+
+  thead th
+    font-size: 0.72rem
+    font-weight: 700
+    text-transform: uppercase
+    letter-spacing: 0.04em
+    color: var(--text-muted)
+
+  tbody th
+    text-align: left
+    font-weight: 600
+    color: var(--text-muted)
+    white-space: normal
+
+  td.good
+    color: var(--line-after)
+    font-weight: 700
+
+  .total-row
+    th, td
+      border-bottom: none
+      font-weight: 700
+      color: var(--text-main)
+
+// ---- Chart ----
+.legend
+  display: flex
+  flex-wrap: wrap
+  gap: 0.35rem 1rem
+  margin: -0.25rem 0 0.5rem
+  font-size: 0.8rem
+  color: var(--text-muted)
+
+  span
+    display: inline-flex
+    align-items: center
+    gap: 0.35rem
+
+.swatch
+  display: inline-block
+  width: 16px
+  height: 3px
+  border-radius: 2px
+  &.before
+    background: var(--line-before)
+  &.after
+    background: var(--line-after)
+  &.review
+    height: 0
+    border-top: 2px dashed var(--review)
+
+.chart
+  width: 100%
+  overflow: hidden
+
+  svg
+    display: block
+
+  .grid
+    stroke: var(--border-color)
+    stroke-width: 1
+
+  .axis
+    fill: var(--text-muted)
+    font-size: 11px
+
+  .review
+    stroke: var(--review)
+    stroke-width: 1.5
+    stroke-dasharray: 4 4
+
+  .line
+    fill: none
+    stroke-width: 2.5
+    stroke-linejoin: round
+    &.before
+      stroke: var(--line-before)
+      stroke-dasharray: 6 4
+    &.after
+      stroke: var(--line-after)
+
+  .end
+    stroke: var(--card-bg)
+    stroke-width: 2
+    &.before
+      fill: var(--line-before)
+    &.after
+      fill: var(--line-after)
+
+// ---- Notes / empty state ----
+.note
+  display: flex
+  gap: 0.5rem
+  margin: 0
+  padding: 0.75rem 0.9rem
+  font-size: 0.82rem
+  line-height: 1.45
+  background: var(--blue-bg)
+  border: 1px solid var(--blue-border)
+  border-radius: var(--radius-md)
+
+.empty
+  display: flex
+  flex-direction: column
+  align-items: center
+  gap: 0.5rem
+  padding: 2.5rem 1.25rem
+  text-align: center
+  color: var(--text-muted)
+
+  .empty-icon
+    font-size: 2rem
+  p
+    margin: 0
+
+@media (max-width: 480px)
+  .compare-table
+    font-size: 0.82rem
+    table-layout: fixed
+
+    th, td
+      padding: 0.5rem 0.25rem
+      white-space: normal
+      overflow-wrap: anywhere
+
+    thead th
+      font-size: 0.65rem
+
+    // Label column a bit narrower than the value columns
+    th[scope="row"], thead th:first-child
+      width: 30%

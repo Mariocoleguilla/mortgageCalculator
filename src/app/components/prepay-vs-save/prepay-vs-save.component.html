@@ -1,19 +1,19 @@
-<div class="pvs-page">
+<div class="tool-page pvs-page">
   <div class="pvs-top">
     <app-back-button></app-back-button>
   </div>
 
-  <header class="pvs-header">
+  <header class="tool-header">
     <h2>¿Amortizar o ahorrar?</h2>
     <p class="subtitle">Compara si te compensa más adelantar dinero a tu hipoteca o dejarlo en una cuenta remunerada</p>
   </header>
 
-  <div class="pvs-grid">
+  <div class="tool-grid">
     <!-- ================= INPUTS ================= -->
-    <div class="pvs-inputs">
+    <div class="tool-col">
 
       <!-- Mortgage today -->
-      <section class="pvs-card">
+      <section class="tool-card">
         <div class="card-head">
           <h3><span aria-hidden="true">🏠</span> Tu hipoteca hoy</h3>
           @if (source === 'custom') {
@@ -31,8 +31,7 @@
         <div class="field">
           <label for="pvs-capital">Capital pendiente</label>
           <div class="input-wrap">
-            <input id="pvs-capital" type="text" inputmode="numeric" autocomplete="off"
-              [value]="formattedCapital" (input)="onCapitalInput($event)" placeholder="Ej: 150.000" />
+            <input id="pvs-capital" appAmount [(ngModel)]="form.remainingCapital" (ngModelChange)="onFieldChange(true)" placeholder="Ej: 150.000" />
             <span class="unit">{{ currencySymbol }}</span>
           </div>
         </div>
@@ -87,14 +86,13 @@
       </section>
 
       <!-- Money available -->
-      <section class="pvs-card">
+      <section class="tool-card">
         <h3><span aria-hidden="true">💶</span> El dinero que tienes</h3>
 
         <div class="field">
           <label for="pvs-amount">Importe disponible</label>
           <div class="input-wrap">
-            <input id="pvs-amount" type="text" inputmode="numeric" autocomplete="off"
-              [value]="formattedAmount" (input)="onAmountInput($event)" placeholder="Ej: 20.000" />
+            <input id="pvs-amount" appAmount [(ngModel)]="form.amount" (ngModelChange)="onFieldChange()" placeholder="Ej: 20.000" />
             <span class="unit">{{ currencySymbol }}</span>
           </div>
           @if (exceedsDebt) {
@@ -125,7 +123,7 @@
       </section>
 
       <!-- Savings account -->
-      <section class="pvs-card">
+      <section class="tool-card">
         <h3><span aria-hidden="true">🏦</span> Cuenta remunerada</h3>
 
         <div class="field-row">
@@ -180,7 +178,7 @@
     </div>
 
     <!-- ================= RESULTS ================= -->
-    <div class="pvs-results" aria-live="polite">
+    <div class="tool-col" aria-live="polite">
       @if (result; as r) {
         <!-- Verdict -->
         <section class="verdict" [class.prepay]="r.winner === 'prepay'" [class.save]="r.winner === 'save'">
@@ -259,7 +257,7 @@
       }
 
       <!-- Chart: always in the DOM so its width can be measured -->
-      <section class="pvs-card chart-card" [hidden]="!result">
+      <section class="tool-card chart-card" [hidden]="!result">
         <h3 class="chart-title">Ventaja de amortizar, año a año</h3>
         <ul class="legend">
           <li><span class="swatch pos"></span>Amortizar va ganando</li>
@@ -313,7 +311,7 @@
 
       <!-- Things the numbers don't capture -->
       @if (result) {
-        <section class="pvs-card considerations">
+        <section class="tool-card considerations">
           <h3>Antes de decidir</h3>
           <ul>
             <li><strong>Liquidez:</strong> lo que amortizas no lo recuperas. Mantén un fondo de emergencia (3–6 meses de gastos) antes de amortizar.</li>
