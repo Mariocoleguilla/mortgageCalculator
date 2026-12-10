@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { formatMonths, niceTicks, PrepayVsSaveComponent } from './prepay-vs-save.component';
 import { MortgageService } from 'src/app/services/mortgage.service';
-import { clearAppStorage, provideFirebaseFakes, SAMPLE_MORTGAGE } from 'src/testing/test-providers';
+import { clearAppStorage, provideFirebaseFakes, SAMPLE_MORTGAGE, SAMPLE_VARIABLE_MORTGAGE } from 'src/testing/test-providers';
 
 describe('PrepayVsSaveComponent', () => {
   let component: PrepayVsSaveComponent;
@@ -10,7 +10,7 @@ describe('PrepayVsSaveComponent', () => {
   let mortgageService: MortgageService;
   let el: HTMLElement;
 
-  async function setup(options: { mortgage?: boolean; installment?: any } = {}): Promise<void> {
+  async function setup(options: { mortgage?: boolean; data?: any; installment?: any } = {}): Promise<void> {
     await TestBed.configureTestingModule({
       imports: [PrepayVsSaveComponent],
       providers: [provideRouter([]), ...provideFirebaseFakes()],
@@ -18,7 +18,7 @@ describe('PrepayVsSaveComponent', () => {
 
     mortgageService = TestBed.inject(MortgageService);
     spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
-    if (options.mortgage !== false) mortgageService.setFormData(SAMPLE_MORTGAGE);
+    if (options.mortgage !== false) mortgageService.setFormData(options.data ?? SAMPLE_MORTGAGE);
     if (options.installment) mortgageService.setSelectedInstallment(options.installment);
 
     fixture = TestBed.createComponent(PrepayVsSaveComponent);
@@ -57,6 +57,26 @@ describe('PrepayVsSaveComponent', () => {
     expect(component.form.remainingMonths).toBe(300);
     expect(component.source).toBe('installment');
     expect(el.querySelector('.card-hint')?.textContent).toContain('#60');
+  });
+
+  describe('variable mortgage', () => {
+    it('should include the coming rate review while in the initial period', async () => {
+      await setup({ data: SAMPLE_VARIABLE_MORTGAGE, installment: { period: 4, remainingCapital: 178000 } });
+      expect(component.hasRateChange).toBeTrue();
+      expect(component.form.mortgageRate).toBe(2);
+      expect(component.form.mortgageRateAfter).toBe(2.95);
+      expect(component.form.rateChangeMonth).toBe(8);
+      expect(el.querySelector('#pvs-rate-after')).toBeTruthy();
+      expect(el.querySelector('label[for="pvs-mortgage-rate"]')?.textContent).toContain('TIN actual');
+      expect(component.result).not.toBeNull();
+    });
+
+    it('should use the variable rate once the review has happened', async () => {
+      await setup({ data: SAMPLE_VARIABLE_MORTGAGE, installment: { period: 24, remainingCapital: 170000 } });
+      expect(component.hasRateChange).toBeFalse();
+      expect(component.form.mortgageRate).toBe(2.95);
+      expect(el.querySelector('#pvs-rate-after')).toBeNull();
+    });
   });
 
   it('should show a verdict, the break-even rate and the chart', async () => {

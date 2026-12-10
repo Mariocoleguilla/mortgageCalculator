@@ -11,8 +11,11 @@
   <!-- KPI summary -->
   <div class="kpi-grid">
     <div class="kpi-card">
-      <span class="kpi-label">Cuota {{ periodLabel }}</span>
+      <span class="kpi-label">Cuota {{ periodLabel }}{{ laterFee !== null ? ' inicial' : '' }}</span>
       <span class="kpi-value">{{ monthlyFee | currencyConvert }}</span>
+      @if (laterFee !== null) {
+        <span class="kpi-sub">Desde la cuota {{ rateChangePeriod }}: <strong>{{ laterFee | currencyConvert }}</strong></span>
+      }
     </div>
     <div class="kpi-card">
       <span class="kpi-label">Nº de cuotas</span>
@@ -27,6 +30,20 @@
       <span class="kpi-value">{{ totalPaid | currencyConvert }}</span>
     </div>
   </div>
+
+  @if (isVariable) {
+  <div class="rate-note" role="note">
+    <span aria-hidden="true">📈</span>
+    <span>
+      Hipoteca {{ formData.rateType === 'mixed' ? 'mixta' : 'variable' }}:
+      @if (rateChangePeriod !== null) {
+        {{ formData.interestRate | number:'1.0-3' }} % hasta la cuota {{ rateChangePeriod - 1 }} y después
+      }
+      {{ variableFormula }} con el Euríbor al {{ formData.euribor | number:'1.0-3' }} %
+      ({{ (laterRate ?? formData.interestRate) | number:'1.0-3' }} %). Es una estimación: el Euríbor real cambiará en cada revisión.
+    </span>
+  </div>
+  }
 
   <!-- Capital vs interest split -->
   <div class="split-card" aria-label="Proporción de capital e intereses sobre el total pagado">
@@ -67,6 +84,9 @@
       <thead>
         <tr>
           <th scope="col">Nº</th>
+          @if (isVariable) {
+          <th scope="col" class="col-optional">TIN</th>
+          }
           <th scope="col" class="col-optional">Cuota</th>
           <th scope="col">Interés</th>
           <th scope="col">Capital</th>
@@ -79,8 +99,12 @@
         <tr (click)="onRowClick(row)" (keydown.enter)="onRowClick(row)" tabindex="0" class="table-row"
           [class.selected]="row.period === selectedPeriod"
           [class.year-start]="row.period % periodsPerYear === 1 || periodsPerYear === 1"
+          [class.rate-change]="row.period === rateChangePeriod"
           [attr.id]="'period-' + row.period">
           <td class="col-period">{{ row.period }}</td>
+          @if (isVariable) {
+          <td class="col-optional col-rate">{{ row.rate | number:'1.2-3' }} %</td>
+          }
           <td class="col-optional">{{ row.monthlyFee | currencyConvert }}</td>
           <td class="col-interest">{{ row.fees | currencyConvert }}</td>
           <td>{{ row.capital | currencyConvert }}</td>

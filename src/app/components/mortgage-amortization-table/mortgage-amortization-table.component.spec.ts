@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { MortgageAmortizationTableComponent } from './mortgage-amortization-table.component';
 import { MortgageService } from 'src/app/services/mortgage.service';
-import { clearAppStorage, provideFirebaseFakes, SAMPLE_MORTGAGE } from 'src/testing/test-providers';
+import { clearAppStorage, provideFirebaseFakes, SAMPLE_MORTGAGE, SAMPLE_VARIABLE_MORTGAGE } from 'src/testing/test-providers';
 
 describe('MortgageAmortizationTableComponent', () => {
   let component: MortgageAmortizationTableComponent;
@@ -31,19 +31,6 @@ describe('MortgageAmortizationTableComponent', () => {
 
   beforeEach(() => clearAppStorage());
   afterEach(() => clearAppStorage());
-
-  describe('calculatePMT', () => {
-    beforeEach(() => setup());
-
-    it('should match the standard annuity formula', () => {
-      expect(component.calculatePMT(180000, 2.5, 30, 12)).toBeCloseTo(711.22, 2);
-      expect(component.calculatePMT(100000, 3, 25, 12)).toBeCloseTo(474.21, 2);
-    });
-
-    it('should split the principal evenly when the rate is 0 %', () => {
-      expect(component.calculatePMT(120000, 0, 10, 12)).toBe(1000);
-    });
-  });
 
   it('should redirect home when there is no mortgage data', async () => {
     await setup(null);
@@ -128,6 +115,36 @@ describe('MortgageAmortizationTableComponent', () => {
     const lines = (await blob!.text()).replace('﻿', '').split('\r\n');
     expect(lines.length).toBe(361);
     expect(lines[0]).toContain('Nº cuota');
-    expect(lines[1]).toBe('1;711,22;375,00;336,22;336,22;179663,78');
+    expect(lines[0]).toContain('TIN (%)');
+    expect(lines[1]).toBe('1;2,5;711,22;375,00;336,22;336,22;179663,78');
+  });
+
+  describe('variable mortgage', () => {
+    beforeEach(() => setup(SAMPLE_VARIABLE_MORTGAGE));
+
+    it('should change the payment after the initial period', () => {
+      expect(component.isVariable).toBeTrue();
+      expect(component.rateChangePeriod).toBe(13);
+      expect(component.tableData[11].rate).toBe(2);
+      expect(component.tableData[12].rate).toBe(2.95);
+      expect(component.laterFee).toBeCloseTo(component.tableData[12].monthlyFee, 6);
+      expect(component.laterFee!).toBeGreaterThan(component.monthlyFee!);
+      expect(component.tableData[359].remainingCapital).toBe(0);
+    });
+
+    it('should show the rate column, the review row and the assumption', () => {
+      expect(el.querySelector('thead')?.textContent).toContain('TIN');
+      expect(el.querySelector('#period-13')?.classList).toContain('rate-change');
+      expect(el.querySelector('#period-13 .col-rate')?.textContent).toContain('2,95');
+      expect(el.querySelector('.rate-note')?.textContent).toContain('Euríbor + 0,75 %');
+      expect(el.querySelector('.kpi-sub')?.textContent).toContain('Desde la cuota 13');
+    });
+  });
+
+  it('should not show variable-rate details for a fixed mortgage', async () => {
+    await setup();
+    expect(el.querySelector('.rate-note')).toBeNull();
+    expect(el.querySelector('.col-rate')).toBeNull();
+    expect(el.querySelector('.rate-change')).toBeNull();
   });
 });

@@ -14,12 +14,18 @@ import {
   simulatePrepayVsSave,
   YearPoint,
 } from 'src/app/services/prepay-vs-save.calculator';
+import {
+  fixedPeriods, isVariableRate, rateForPeriod, totalPeriods, variableRate,
+} from 'src/app/services/mortgage-schedule';
 
 /** Inputs the user can edit. Amounts are stored in EUR (the app's base currency). */
 interface PrepayVsSaveForm {
   remainingCapital: number | null;
   remainingMonths: number | null;
   mortgageRate: number | null;
+  /** Variable/mixed mortgages still in the initial period: rate after the review and months until it. */
+  mortgageRateAfter: number | null;
+  rateChangeMonth: number | null;
   amount: number | null;
   strategy: PrepayStrategy;
   prepaymentFee: number | null;
@@ -45,7 +51,7 @@ const SESSION_KEY = 'mortgagePrepayVsSave';
  * Fields that describe the mortgage today. They always come from the mortgage data and
  * the installment selected in the amortization table, so they are never persisted here.
  */
-const MORTGAGE_FIELDS = ['remainingCapital', 'remainingMonths', 'mortgageRate'] as const;
+const MORTGAGE_FIELDS = ['remainingCapital', 'remainingMonths', 'mortgageRate', 'mortgageRateAfter', 'rateChangeMonth'] as const;
 type UserFields = Omit<PrepayVsSaveForm, typeof MORTGAGE_FIELDS[number]>;
 
 // Spanish tax brackets for savings income (base del ahorro, 2025)
@@ -68,10 +74,16 @@ export const SAVINGS_TAX_BRACKETS = [
 export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly taxBrackets = SAVINGS_TAX_BRACKETS;
 
+  /** The mortgage is variable/mixed, and its rate will still change during the remaining term. */
+  isVariable = false;
+  hasRateChange = false;
+
   form: PrepayVsSaveForm = {
     remainingCapital: null,
     remainingMonths: null,
     mortgageRate: null,
+    mortgageRateAfter: null,
+    rateChangeMonth: null,
     amount: null,
     strategy: 'term',
     prepaymentFee: 0,
@@ -180,7 +192,14 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
     const totalMonths = Math.round(mortgage.years * 12);
     const installment = this.mortgageService.selectedInstallment.value;
 
-    this.form.mortgageRate = mortgage.interestRate;
+    // Variable/mixed: today's rate, and the future one if the initial period hasn't ended yet
+    const paid = installment?.period ?? 0;
+    const fixed = fixedPeriods(mortgage);
+    this.isVariable = isVariableRate(mortgage);
+    this.hasRateChange = this.isVariable && paid < fixed && fixed < totalPeriods(mortgage);
+    this.form.mortgageRate = rateForPeriod(mortgage, paid + 1);
+    this.form.mortgageRateAfter = this.hasRateChange ? variableRate(mortgage) : null;
+    this.form.rateChangeMonth = this.hasRateChange ? Math.round((fixed - paid) * (12 / periodsPerYear)) : null;
     if (installment) {
       this.form.remainingCapital = round2(installment.remainingCapital);
       this.form.remainingMonths = Math.round((mortgage.years * periodsPerYear - installment.period) * (12 / periodsPerYear));
@@ -294,6 +313,8 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
     return !!f.remainingCapital && f.remainingCapital > 0
       && !!f.remainingMonths && f.remainingMonths >= 1
       && f.mortgageRate !== null && f.mortgageRate >= 0
+      && (!this.hasRateChange || (f.mortgageRateAfter !== null && f.mortgageRateAfter >= 0
+        && f.rateChangeMonth !== null && f.rateChangeMonth >= 0))
       && !!f.amount && f.amount > 0
       && f.savingsRate !== null && f.savingsRate >= 0
       && (!f.hasPromo || (!!f.promoMonths && f.promoMonths > 0 && f.rateAfterPromo !== null && f.rateAfterPromo >= 0));
@@ -315,6 +336,8 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
       remainingCapital: f.remainingCapital!,
       remainingMonths: Math.round(f.remainingMonths!),
       mortgageRate: f.mortgageRate!,
+      mortgageRateAfter: this.hasRateChange ? f.mortgageRateAfter : null,
+      rateChangeMonth: this.hasRateChange ? f.rateChangeMonth : null,
       amount: f.amount!,
       savingsRate: f.savingsRate!,
       taxRate: f.taxRate,

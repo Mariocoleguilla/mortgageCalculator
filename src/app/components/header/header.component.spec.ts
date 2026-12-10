@@ -4,7 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { HeaderComponent } from './header.component';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
 import { MortgageService } from 'src/app/services/mortgage.service';
-import { clearAppStorage, provideFirebaseFakes, SAMPLE_MORTGAGE } from 'src/testing/test-providers';
+import { clearAppStorage, provideFirebaseFakes, SAMPLE_MORTGAGE, SAMPLE_VARIABLE_MORTGAGE } from 'src/testing/test-providers';
 
 describe('HeaderComponent', () => {
   let component: HeaderComponent;
@@ -49,8 +49,17 @@ describe('HeaderComponent', () => {
     const summary = el.querySelector('.mortgage-summary')!;
     expect(summary).toBeTruthy();
     expect(summary.textContent).toContain('180.000,00');
-    expect(summary.textContent).toContain('2.5%');
+    expect(summary.textContent).toContain('2,5 %');
     expect(summary.textContent).toContain('30 años');
+  });
+
+  it('should show the rate change of a variable mortgage', () => {
+    mortgageService.setFormData(SAMPLE_VARIABLE_MORTGAGE);
+    fixture.detectChanges();
+
+    const summary = el.querySelector('.mortgage-summary')!;
+    expect(summary.textContent).toContain('Variable');
+    expect(summary.textContent).toContain('2 % → 2,95 %');
   });
 
   it('should show the selected installment chip', () => {

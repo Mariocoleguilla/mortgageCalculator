@@ -50,7 +50,7 @@
             }
           </div>
           <div class="field">
-            <label for="pvs-mortgage-rate">Tipo de interés (TIN)</label>
+            <label for="pvs-mortgage-rate">{{ isVariable ? 'TIN actual' : 'Tipo de interés (TIN)' }}</label>
             <div class="input-wrap">
               <input id="pvs-mortgage-rate" type="number" inputmode="decimal" min="0" step="0.01"
                 [(ngModel)]="form.mortgageRate" (ngModelChange)="onFieldChange(true)" placeholder="Ej: 2,5" />
@@ -59,8 +59,30 @@
           </div>
         </div>
 
+        @if (hasRateChange) {
+          <div class="field-row">
+            <div class="field">
+              <label for="pvs-rate-after">TIN tras la revisión</label>
+              <div class="input-wrap">
+                <input id="pvs-rate-after" type="number" inputmode="decimal" min="0" step="0.01"
+                  [(ngModel)]="form.mortgageRateAfter" (ngModelChange)="onFieldChange(true)" placeholder="Ej: 3,2" />
+                <span class="unit">%</span>
+              </div>
+              <small class="field-help">Euríbor previsto + diferencial</small>
+            </div>
+            <div class="field">
+              <label for="pvs-rate-change">Cambia dentro de</label>
+              <div class="input-wrap">
+                <input id="pvs-rate-change" type="number" inputmode="numeric" min="0" step="1"
+                  [(ngModel)]="form.rateChangeMonth" (ngModelChange)="onFieldChange(true)" placeholder="Ej: 12" />
+                <span class="unit">meses</span>
+              </div>
+            </div>
+          </div>
+        }
+
         @if (impliedPayment !== null) {
-          <p class="derived">Cuota mensual: <strong>{{ impliedPayment | currencyConvert }}</strong></p>
+          <p class="derived">Cuota mensual{{ hasRateChange ? ' actual' : '' }}: <strong>{{ impliedPayment | currencyConvert }}</strong></p>
         }
       </section>
 

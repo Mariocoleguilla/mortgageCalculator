@@ -54,10 +54,27 @@
       }
     </div>
 
+    <!-- Field: Rate type -->
+    <div class="form-field">
+      <span class="field-label" id="rate-type-label">Tipo de hipoteca</span>
+      <div class="segmented-control three" role="radiogroup" aria-labelledby="rate-type-label">
+        @for (opt of rateTypeOptions; track opt.value) {
+          <button type="button" role="radio" [attr.aria-checked]="rateType === opt.value"
+            [class.active]="rateType === opt.value" (click)="setRateType(opt.value)">{{ opt.label }}</button>
+        }
+      </div>
+      @if (rateType === 'variable') {
+        <small class="field-hint">Un tipo inicial durante un tiempo y luego Euríbor + diferencial, revisado cada 6 o 12 meses.</small>
+      } @else if (rateType === 'mixed') {
+        <small class="field-hint">Un tipo fijo durante varios años y luego Euríbor + diferencial.</small>
+      }
+    </div>
+
     <div class="form-row">
     <!-- Field: Interest Rate -->
+    @if (needsInitialRate) {
     <div class="form-field">
-      <label for="interestRate">Tipo de interés (TIN)</label>
+      <label for="interestRate">{{ rateType === 'fixed' ? 'Tipo de interés (TIN)' : rateType === 'mixed' ? 'TIN del tramo fijo' : 'TIN inicial' }}</label>
       <div class="input-amount-wrapper">
         <input id="interestRate" type="number" inputmode="decimal" formControlName="interestRate" placeholder="Ej: 2,50" step="0.01" />
         <span class="input-currency-badge">%</span>
@@ -76,6 +93,7 @@
       </div>
       }
     </div>
+    }
 
     <!-- Field: Years -->
     <div class="form-field">
@@ -97,6 +115,72 @@
     </div>
 
     </div>
+
+    <!-- Variable / mixed rate -->
+    @if (rateType !== 'fixed') {
+    <fieldset class="variable-box">
+      <legend>Tramo variable</legend>
+
+      <div class="form-row">
+        <div class="form-field">
+          <label for="fixedYears">{{ rateType === 'mixed' ? 'Años a tipo fijo' : 'Duración del tipo inicial' }}</label>
+          <div class="input-amount-wrapper">
+            <input id="fixedYears" type="number" inputmode="decimal" formControlName="fixedYears"
+              [min]="rateType === 'mixed' ? 1 : 0" [step]="rateType === 'mixed' ? 1 : 0.5" [placeholder]="rateType === 'mixed' ? 'Ej: 10' : 'Ej: 1'" />
+            <span class="input-currency-badge">años</span>
+          </div>
+          @if (mortgageForm.get('fixedYears')?.touched || mortgageForm.get('years')?.touched) {
+          <div class="field-error">
+            @if (mortgageForm.get('fixedYears')?.errors?.['required']) {
+            <small>Este campo es obligatorio</small>
+            }
+            @if (mortgageForm.get('fixedYears')?.errors?.['min']) {
+            <small>{{ rateType === 'mixed' ? 'Mínimo 1 año' : 'Debe ser 0 o más (0 = sin tipo inicial)' }}</small>
+            }
+            @if (mortgageForm.errors?.['fixedYearsTooLong']) {
+            <small>Debe ser menor que el plazo</small>
+            }
+          </div>
+          }
+        </div>
+
+        <div class="form-field">
+          <label for="spread">Diferencial</label>
+          <div class="input-amount-wrapper">
+            <input id="spread" type="number" inputmode="decimal" formControlName="spread" placeholder="Ej: 0,75" step="0.01" />
+            <span class="input-currency-badge">%</span>
+          </div>
+          @if (mortgageForm.get('spread')?.invalid && mortgageForm.get('spread')?.touched) {
+          <div class="field-error">
+            @if (mortgageForm.get('spread')?.errors?.['required']) {
+            <small>Este campo es obligatorio</small>
+            } @else {
+            <small>Entre 0 y 10 %</small>
+            }
+          </div>
+          }
+        </div>
+      </div>
+
+      <div class="form-field">
+        <label for="euribor">Euríbor previsto</label>
+        <div class="input-amount-wrapper">
+          <input id="euribor" type="number" inputmode="decimal" formControlName="euribor" placeholder="Ej: 2,20" step="0.01" />
+          <span class="input-currency-badge">%</span>
+        </div>
+        @if (mortgageForm.get('euribor')?.invalid && mortgageForm.get('euribor')?.touched) {
+        <div class="field-error">
+          @if (mortgageForm.get('euribor')?.errors?.['required']) {
+          <small>Este campo es obligatorio</small>
+          } @else {
+          <small>Entre -1 y 15 %</small>
+          }
+        </div>
+        }
+        <small class="field-hint">Euríbor a 12 meses que esperas para el resto del préstamo. Se supone constante; prueba varios valores para ver cómo cambia la cuota.</small>
+      </div>
+    </fieldset>
+    }
 
     <!-- Field: Periods per year -->
     <div class="form-field">
@@ -122,15 +206,28 @@
 
     <!-- Live payment preview -->
     @if (previewPayment !== null) {
-      <div class="payment-preview" aria-live="polite">
+      <div class="payment-preview" [class.has-change]="preview?.change" aria-live="polite">
         <div class="preview-main">
-          <span class="preview-label">Cuota estimada</span>
+          <span class="preview-label">{{ preview?.change ? 'Cuota inicial' : 'Cuota estimada' }}</span>
           <span class="preview-value">{{ previewPayment | currencyConvert }}</span>
+          @if (preview?.change; as change) {
+            <span class="preview-change">
+              Desde la cuota {{ change.fromPeriod }} (año {{ change.year }}): <strong>{{ change.payment | currencyConvert }}</strong>
+              al {{ change.rate | number:'1.0-3' }} %
+            </span>
+          }
         </div>
         <div class="preview-secondary">
           <span>Intereses totales <strong>{{ previewInterest | currencyConvert }}</strong></span>
           <span>Total a pagar <strong>{{ previewTotal | currencyConvert }}</strong></span>
         </div>
+        @if (preview?.change; as change) {
+          <p class="preview-risk">
+            Si el Euríbor sube 1 punto, la cuota del tramo variable sería
+            <strong>{{ change.paymentIfEuriborUp | currencyConvert }}</strong>
+            (+{{ change.paymentIfEuriborUp - change.payment | currencyConvert }}).
+          </p>
+        }
       </div>
     }
 

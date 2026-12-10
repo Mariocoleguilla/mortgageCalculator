@@ -7,6 +7,10 @@ import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService } from 'src/app/services/currency.service';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
 import { BackButtonComponent } from 'src/app/components/back-button/back-button.component';
+import { FormMortgage } from 'src/app/models/form-mortgage/form-mortgage.module';
+import {
+  ScheduleRow, buildSchedule, isVariableRate, paymentAfter, positionForCapital, rateSummary, runFrom,
+} from 'src/app/services/mortgage-schedule';
 
 type InputMode = 'installment' | 'manual';
 
@@ -27,6 +31,11 @@ export class RecurringSimulatorComponent implements OnInit, OnDestroy {
   monthlyFee: number = 0;
   totalPeriods: number = 0;
   totalInterest: number = 0;
+  /** "2,5 %" or "2 % → 3,25 %" for variable/mixed mortgages. */
+  rateLabel = '';
+  isVariable = false;
+  private mortgage!: FormMortgage;
+  private schedule: ScheduleRow[] = [];
 
   // Input mode
   mode: InputMode = 'manual';
@@ -67,6 +76,7 @@ export class RecurringSimulatorComponent implements OnInit, OnDestroy {
       return;
     }
 
+    this.mortgage = data;
     this.amount = data.amount;
     this.interestRate = data.interestRate;
     this.years = data.years;
@@ -98,71 +108,60 @@ export class RecurringSimulatorComponent implements OnInit, OnDestroy {
   }
 
   computeBaseValues(): void {
-    this.totalPeriods = this.years * this.periodsPerYear;
-    const r = this.interestRate / 100 / this.periodsPerYear;
-    this.monthlyFee = r === 0
-      ? this.amount / this.totalPeriods
-      : (this.amount * r * Math.pow(1 + r, this.totalPeriods)) / (Math.pow(1 + r, this.totalPeriods) - 1);
-    this.totalInterest = this.monthlyFee * this.totalPeriods - this.amount;
+    this.schedule = buildSchedule(this.mortgage);
+    this.totalPeriods = this.schedule.length;
+    this.monthlyFee = this.schedule[0]?.monthlyFee ?? 0;
+    this.totalInterest = this.schedule.reduce((sum, r) => sum + r.fees, 0);
+    this.rateLabel = rateSummary(this.mortgage);
+    this.isVariable = isVariableRate(this.mortgage);
+  }
+
+  /** Payments already made, outstanding capital and next base payment, from the installment or the typed capital. */
+  get position(): { startPeriod: number; capital: number; payment: number } {
+    if (this.mode === 'installment' && this.selectedInstallment) {
+      const startPeriod = this.selectedInstallment.period;
+      return { startPeriod, capital: this.selectedInstallment.remainingCapital, payment: paymentAfter(this.schedule, startPeriod) };
+    }
+    const capital = this.manualRemainingCapital ?? this.amount;
+    return { capital, ...positionForCapital(this.schedule, capital) };
+  }
+
+  /** The loan from the current position with no extra payments. */
+  private runBefore() {
+    const { startPeriod, capital, payment } = this.position;
+    return runFrom(this.mortgage, startPeriod, capital, payment);
   }
 
   get activeCapital(): number {
-    if (this.mode === 'installment' && this.selectedInstallment) {
-      return this.selectedInstallment.remainingCapital;
-    }
-    return this.manualRemainingCapital ?? this.amount;
+    return this.position.capital;
   }
 
   get remainingPeriodsBefore(): number {
-    if (this.mode === 'installment' && this.selectedInstallment) {
-      return this.totalPeriods - this.selectedInstallment.period;
-    }
-    const r = this.interestRate / 100 / this.periodsPerYear;
-    const capital = this.manualRemainingCapital ?? this.amount;
-    if (r === 0) return capital / this.monthlyFee;
-    const val = 1 - (r * capital) / this.monthlyFee;
-    if (val <= 0) return 0;
-    return -Math.log(val) / Math.log(1 + r);
+    return this.runBefore().periods;
   }
 
   get currentInterestBefore(): number | null {
     const capital = this.activeCapital;
     if (!capital || capital <= 0) return null;
-    return (this.remainingPeriodsBefore * this.monthlyFee) - capital;
+    return this.runBefore().interest;
   }
 
   calculateSimulation(): void {
-    const capital = this.activeCapital;
+    const { startPeriod, capital, payment } = this.position;
     if (!capital || capital <= 0 || this.monthlyExtraPayment <= 0) {
       this.clearResults();
       return;
     }
 
-    const remainingPeriods = this.remainingPeriodsBefore;
-    const r = this.interestRate / 100 / this.periodsPerYear;
+    const before = runFrom(this.mortgage, startPeriod, capital, payment);
+    // The extra goes to capital every period; the base payment is recalculated at rate reviews
+    const after = runFrom(this.mortgage, startPeriod, capital, payment, this.monthlyExtraPayment);
 
-    // Interest without extra payment
-    this.interestBefore = (remainingPeriods * this.monthlyFee) - capital;
-
-    // New monthly fee including the extra recurring payment
-    this.newMonthlyFee = this.monthlyFee + this.monthlyExtraPayment;
-
-    // New number of periods to pay off the remaining capital
-    let newPeriods: number;
-    if (r === 0) {
-      newPeriods = capital / this.newMonthlyFee;
-    } else {
-      const val = 1 - (r * capital) / this.newMonthlyFee;
-      if (val <= 0) {
-        newPeriods = 1;
-      } else {
-        newPeriods = -Math.log(val) / Math.log(1 + r);
-      }
-    }
-
-    this.newTotalPeriods = newPeriods;
-    this.periodsReduced = remainingPeriods - newPeriods;
-    this.interestAfter = (newPeriods * this.newMonthlyFee) - capital;
+    this.interestBefore = before.interest;
+    this.newMonthlyFee = payment + this.monthlyExtraPayment;
+    this.newTotalPeriods = after.periods;
+    this.periodsReduced = before.periods - after.periods;
+    this.interestAfter = after.interest;
     this.interestSavings = this.interestBefore - this.interestAfter;
   }
 

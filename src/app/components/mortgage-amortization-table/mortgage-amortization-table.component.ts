@@ -7,15 +7,11 @@ import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService } from 'src/app/services/currency.service';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
 import { BackButtonComponent } from 'src/app/components/back-button/back-button.component';
+import {
+  ScheduleRow, buildSchedule, fixedPeriods, isVariableRate, totalPeriods, variableFormula,
+} from 'src/app/services/mortgage-schedule';
 
-interface AmortizationRow {
-  period: number;
-  monthlyFee: number;
-  fees: number;
-  capital: number;
-  amortization: number;
-  remainingCapital: number;
-}
+type AmortizationRow = ScheduleRow;
 
 interface YearRow {
   year: number;
@@ -38,6 +34,11 @@ export class MortgageAmortizationTableComponent implements OnDestroy {
 
   formData: any;
   monthlyFee: number | null = null;
+  /** Variable/mixed mortgages: payment and rate after the initial period, and the first period at that rate. */
+  laterFee: number | null = null;
+  laterRate: number | null = null;
+  rateChangePeriod: number | null = null;
+  isVariable = false;
   tableData: AmortizationRow[] = [];
   yearlyData: YearRow[] = [];
   totalFees: number = 0;
@@ -109,33 +110,20 @@ export class MortgageAmortizationTableComponent implements OnDestroy {
   }
 
   fillMortgageTable(formData: FormMortgage): void {
-    this.tableData = [];
-    this.totalFees = 0;
-    let period: number = 1;
-    this.monthlyFee = this.calculatePMT(formData.amount, formData.interestRate, formData.years, formData.periodsPerYear);
-    
-    let amortization: number = 0;
-    let remainingCapital: number = formData.amount;
-    let fees: number = 0;
+    this.tableData = buildSchedule(formData);
+    this.totalFees = this.tableData.reduce((sum, r) => sum + r.fees, 0);
+    this.monthlyFee = this.tableData[0]?.monthlyFee ?? null;
 
-    for (let i = 0; i < formData.years; i++) {
-      for (let j = 0; j < formData.periodsPerYear; j++) {
-        fees = ((remainingCapital*formData.interestRate)/formData.periodsPerYear)/100;
-        this.totalFees += fees;
-        amortization += this.monthlyFee - fees;
-        remainingCapital = remainingCapital - (this.monthlyFee - fees);
-        this.tableData.push({
-          period: period,
-          monthlyFee: this.monthlyFee,
-          fees: fees,
-          capital: this.monthlyFee - fees,
-          amortization: amortization,
-          // Avoid showing "-0,00" on the last row due to floating point drift
-          remainingCapital: Math.abs(remainingCapital) < 0.005 ? 0 : remainingCapital
-        });
-        period++;
-      }
-    }
+    this.isVariable = isVariableRate(formData);
+    const fixed = fixedPeriods(formData);
+    const change = this.isVariable && fixed > 0 && fixed < totalPeriods(formData) ? this.tableData[fixed] : null;
+    this.rateChangePeriod = change?.period ?? null;
+    this.laterFee = change?.monthlyFee ?? null;
+    this.laterRate = change?.rate ?? null;
+  }
+
+  get variableFormula(): string {
+    return variableFormula(this.formData);
   }
 
   buildYearlyData(): void {
@@ -169,9 +157,9 @@ export class MortgageAmortizationTableComponent implements OnDestroy {
       ];
     } else {
       lines = [
-        `Nº cuota;Cuota (${code});Interés (${code});Capital (${code});Amortizado (${code});Capital pendiente (${code})`,
+        `Nº cuota;TIN (%);Cuota (${code});Interés (${code});Capital (${code});Amortizado (${code});Capital pendiente (${code})`,
         ...this.tableData.map(r =>
-          [r.period, fmt(r.monthlyFee), fmt(r.fees), fmt(r.capital), fmt(r.amortization), fmt(r.remainingCapital)].join(';'))
+          [r.period, String(r.rate).replace('.', ','), fmt(r.monthlyFee), fmt(r.fees), fmt(r.capital), fmt(r.amortization), fmt(r.remainingCapital)].join(';'))
       ];
     }
 
@@ -183,17 +171,5 @@ export class MortgageAmortizationTableComponent implements OnDestroy {
     a.download = this.view === 'year' ? 'amortizacion-anual.csv' : 'amortizacion.csv';
     a.click();
     URL.revokeObjectURL(url);
-  }
-
-  calculatePMT(principal: number, annualRate: number, years: number, paymentsPerYear: number): number {
-    const ratePerPeriod = annualRate / 100 / paymentsPerYear;  // Tasa de interés por periodo
-    const totalPayments = years * paymentsPerYear;             // Total de pagos
-  
-    // Si la tasa es 0 (sin interés), se calcula el pago dividiendo el principal entre los periodos
-    if (ratePerPeriod === 0) {
-      return principal / totalPayments;
-    }
-
-    return (principal * ratePerPeriod * Math.pow(1 + ratePerPeriod, totalPayments)) / (Math.pow(1 + ratePerPeriod, totalPayments) - 1);
   }
 }

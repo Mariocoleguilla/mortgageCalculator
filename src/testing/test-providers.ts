@@ -55,3 +55,15 @@ export function clearAppStorage(): void {
 
 /** Standard mortgage used across specs: 180.000 € at 2,5 % over 30 years, monthly. */
 export const SAMPLE_MORTGAGE = { amount: 180000, interestRate: 2.5, years: 30, periodsPerYear: 12 };
+
+/** Variable mortgage: 2 % the first year, then Euribor (2,2 %) + 0,75 % = 2,95 %. */
+export const SAMPLE_VARIABLE_MORTGAGE = {
+  amount: 180000,
+  interestRate: 2,
+  years: 30,
+  periodsPerYear: 12,
+  rateType: 'variable' as const,
+  fixedYears: 1,
+  spread: 0.75,
+  euribor: 2.2,
+};

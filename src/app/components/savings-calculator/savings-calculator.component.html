@@ -160,7 +160,7 @@
           <div class="label-with-hint">
             <span>Cuota Hipoteca</span>
             <small class="row-hint">
-              Basado en hipoteca de {{ mortgageAmount | currencyConvert }} al {{ interestRate }}%
+              Basado en hipoteca de {{ mortgageAmount | currencyConvert }} al {{ rateLabel }}{{ paymentFromPeriod ? ', tras la cuota ' + paymentFromPeriod : '' }}
             </small>
           </div>
           <span class="val-minus">- {{ displayMortgage | currencyConvert }}</span>

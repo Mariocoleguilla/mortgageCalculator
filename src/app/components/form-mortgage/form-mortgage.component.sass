@@ -201,6 +201,41 @@ $error-color: #ef4444
   @media (max-width: 400px)
     grid-template-columns: repeat(2, 1fr)
 
+  &.three
+    grid-template-columns: repeat(3, 1fr)
+
+.field-label
+  display: block
+  margin-bottom: 0.4rem
+  font-weight: 600
+  color: var(--text-main)
+  font-size: 0.9rem
+
+.field-hint
+  display: block
+  margin-top: 0.4rem
+  font-size: 0.8rem
+  line-height: 1.4
+  color: var(--text-muted)
+
+.variable-box
+  margin: 0 0 1.5rem
+  padding: 1rem 1rem 0.25rem
+  border: 1.5px dashed var(--border-color)
+  border-radius: 12px
+  min-width: 0
+
+  legend
+    padding: 0 0.4rem
+    font-size: 0.75rem
+    font-weight: 700
+    text-transform: uppercase
+    letter-spacing: 0.05em
+    color: var(--text-muted)
+
+  .form-field
+    margin-bottom: 1rem
+
 .payment-preview
   display: flex
   flex-wrap: wrap
@@ -230,6 +265,27 @@ $error-color: #ef4444
     color: $primary-color
     line-height: 1.2
 
+  .preview-change
+    margin-top: 0.2rem
+    font-size: 0.82rem
+    color: var(--text-muted)
+
+    strong
+      color: var(--text-main)
+      white-space: nowrap
+
+  .preview-risk
+    flex-basis: 100%
+    margin: 0
+    padding-top: 0.6rem
+    border-top: 1px solid color-mix(in srgb, #{$primary-color} 25%, transparent)
+    font-size: 0.8rem
+    color: var(--text-muted)
+
+    strong
+      color: var(--text-main)
+      white-space: nowrap
+
   .preview-secondary
     display: flex
     flex-direction: column
@@ -245,6 +301,14 @@ $error-color: #ef4444
   @media (max-width: 480px)
     .preview-secondary
       text-align: left
+
+  // Variable rate: the main block is longer, so the totals go on their own line
+  &.has-change .preview-secondary
+    flex-basis: 100%
+    flex-direction: row
+    flex-wrap: wrap
+    gap: 0.25rem 1.25rem
+    text-align: left
 
 .input-amount-wrapper
   position: relative

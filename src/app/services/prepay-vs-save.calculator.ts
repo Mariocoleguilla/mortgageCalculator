@@ -11,10 +11,15 @@
  *    goes into the savings account every month.
  *  - Save: the lump sum stays in the account; the mortgage runs as scheduled.
  *
+ * Variable/mixed mortgages: the mortgage rate can change once (`rateChangeMonth`), and
+ * the bank then recalculates the payment of each scenario keeping its remaining term.
+ *
  * Savings interest is taxed (Spanish "rendimientos del capital mobiliario" are
  * withheld on every payout), so it compounds monthly at the net rate.
  * All amounts are in the same currency (the app uses EUR as base).
  */
+
+import { annuity, periodsToRepay } from './mortgage-schedule';
 
 export type PrepayStrategy = 'term' | 'payment';
 
@@ -25,6 +30,9 @@ export interface PrepayVsSaveInput {
   remainingMonths: number;
   /** Mortgage nominal annual rate (TIN), in %. */
   mortgageRate: number;
+  /** Variable/mixed mortgages: after `rateChangeMonth` months the mortgage rate becomes `mortgageRateAfter`. */
+  mortgageRateAfter?: number | null;
+  rateChangeMonth?: number | null;
   /** Lump sum available. */
   amount: number;
   /** Savings account nominal annual rate (TIN), in %. */
@@ -46,7 +54,7 @@ export interface YearPoint {
 }
 
 export interface PrepayVsSaveResult {
-  /** Monthly payment before prepaying. */
+  /** Monthly payment before prepaying (at today's rate). */
   currentPayment: number;
   /** Principal actually repaid (after the fee and capped at the outstanding debt). */
   principalPrepaid: number;
@@ -113,7 +121,13 @@ function runScenarios(input: PrepayVsSaveInput): Omit<PrepayVsSaveResult, 'break
   const n = Math.max(0, Math.round(input.remainingMonths));
   const capital = Math.max(0, input.remainingCapital);
   const amount = Math.max(0, input.amount);
-  const i = input.mortgageRate / 100 / 12;
+  const changeMonth = input.mortgageRateAfter !== null && input.mortgageRateAfter !== undefined
+    && input.rateChangeMonth !== null && input.rateChangeMonth !== undefined
+    && input.rateChangeMonth >= 0 && input.rateChangeMonth < n
+    ? Math.round(input.rateChangeMonth) : null;
+  /** Mortgage annual rate (%) in month k (1-based). */
+  const mortgageRateAt = (k: number) =>
+    changeMonth !== null && k > changeMonth ? input.mortgageRateAfter! : input.mortgageRate;
   const tax = Math.min(Math.max(input.taxRate, 0), 100) / 100;
   const fee = Math.max(input.prepaymentFee, 0) / 100;
   const promoMonths = input.promoMonths && input.promoMonths > 0 ? input.promoMonths : 0;
@@ -123,7 +137,7 @@ function runScenarios(input: PrepayVsSaveInput): Omit<PrepayVsSaveResult, 'break
   const grossMonthlyRate = (k: number) =>
     (promoMonths && k > promoMonths ? rateAfterPromo : input.savingsRate) / 100 / 12;
 
-  const currentPayment = annuityPayment(capital, input.mortgageRate, n);
+  const currentPayment = annuityPayment(capital, mortgageRateAt(1), n);
 
   // Split the lump sum: principal + fee (fee is charged on the principal prepaid)
   const principalPrepaid = Math.min(amount / (1 + fee), capital);
@@ -137,7 +151,7 @@ function runScenarios(input: PrepayVsSaveInput): Omit<PrepayVsSaveResult, 'break
   const prepayDebt = capital - principalPrepaid;
   const prepay: Scenario = {
     debt: prepayDebt, savings: leftoverAfterPayoff, interestPaid: 0, netInterest: 0, tax: 0,
-    payment: input.strategy === 'payment' ? annuityPayment(prepayDebt, input.mortgageRate, n) : currentPayment,
+    payment: input.strategy === 'payment' ? annuityPayment(prepayDebt, mortgageRateAt(1), n) : currentPayment,
     paidOffAt: 0,
   };
   const newPayment = input.strategy === 'payment' ? prepay.payment : currentPayment;
@@ -146,6 +160,23 @@ function runScenarios(input: PrepayVsSaveInput): Omit<PrepayVsSaveResult, 'break
 
   for (let k = 1; k <= n; k++) {
     const j = grossMonthlyRate(k);
+    const rate = mortgageRateAt(k);
+    const i = rate / 100 / 12;
+
+    // Rate review: each loan keeps its remaining term and gets a new payment
+    if (k > 1 && rate !== mortgageRateAt(k - 1)) {
+      const prevRate = mortgageRateAt(k - 1);
+      for (const s of [save, prepay]) {
+        if (s.debt <= 0) continue;
+        const term = input.strategy === 'term' && s === prepay
+          ? periodsToRepay(s.debt, s.payment, prevRate, 12)
+          : n - k + 1;
+        if (isFinite(term)) s.payment = annuity(s.debt, rate, 12, term);
+      }
+    }
+    // Both scenarios spend what the borrower would pay without prepaying
+    const outlay = save.payment;
+
     for (const s of [save, prepay]) {
       // 1) Savings earn interest (taxed at payout)
       const gross = s.savings * j;
@@ -153,7 +184,7 @@ function runScenarios(input: PrepayVsSaveInput): Omit<PrepayVsSaveResult, 'break
       s.netInterest += gross * (1 - tax);
       s.savings += gross * (1 - tax);
 
-      // 2) The borrower pays `currentPayment` every month in both scenarios:
+      // 2) The borrower pays `outlay` every month in both scenarios:
       //    whatever doesn't go to the bank goes to savings.
       let toBank = 0;
       if (s.debt > 0) {
@@ -167,7 +198,7 @@ function runScenarios(input: PrepayVsSaveInput): Omit<PrepayVsSaveResult, 'break
           s.paidOffAt = k;
         }
       }
-      s.savings += currentPayment - toBank;
+      s.savings += outlay - toBank;
     }
 
     if (k % 12 === 0 || k === n) {

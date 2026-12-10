@@ -7,6 +7,7 @@ import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService } from 'src/app/services/currency.service';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
 import { BackButtonComponent } from 'src/app/components/back-button/back-button.component';
+import { buildSchedule, paymentAfter, rateSummary } from 'src/app/services/mortgage-schedule';
 
 @Component({
   selector: 'app-savings-calculator',
@@ -21,6 +22,10 @@ export class SavingsCalculatorComponent implements OnInit, OnDestroy {
 
   // Mortgage details
   mortgageAmount: number = 0;
+  /** "2,5 %" or "2 % → 3,25 %" for variable/mixed mortgages. */
+  rateLabel = '';
+  /** Installment the payment is taken from (selected in the table), or null for the first one. */
+  paymentFromPeriod: number | null = null;
   interestRate: number = 0;
   years: number = 0;
   periodsPerYear: number = 12;
@@ -133,16 +138,17 @@ export class SavingsCalculatorComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Current payment: the one after the selected installment (variable rates change it), or the first one. */
   calculateMortgagePayment(): void {
-    const totalPeriods = this.years * this.periodsPerYear;
-    const r = this.interestRate / 100 / this.periodsPerYear;
-
-    const installment = r === 0
-      ? this.mortgageAmount / totalPeriods
-      : (this.mortgageAmount * r * Math.pow(1 + r, totalPeriods)) / (Math.pow(1 + r, totalPeriods) - 1);
+    const mortgage = this.mortgageService.formData.value;
+    const schedule = buildSchedule(mortgage);
+    const installment = this.mortgageService.selectedInstallment.value;
+    this.paymentFromPeriod = installment?.period ?? null;
+    const installmentPayment = paymentAfter(schedule, installment?.period ?? 0);
+    this.rateLabel = rateSummary(mortgage);
 
     // Standardize to monthly fee if periods are not 12
-    this.monthlyMortgagePayment = installment * (this.periodsPerYear / 12);
+    this.monthlyMortgagePayment = installmentPayment * (this.periodsPerYear / 12);
   }
 
   updateCalculations(): void {

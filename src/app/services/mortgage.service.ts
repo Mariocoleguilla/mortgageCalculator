@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { AuthService } from './auth.service';
 import { DbService } from './db.service';
+import { rateTypeOf } from './mortgage-schedule';
 
 const SESSION_KEY = 'mortgageFormData';
 const SESSION_KEY_INSTALLMENT = 'mortgageSelectedInstallment';
@@ -215,13 +216,18 @@ export class MortgageService {
 }
 
 /**
- * True when both describe the same loan (same amount, rate, term and payment frequency).
+ * True when both describe the same loan (same amount, rates, term and payment frequency),
+ * so a selected installment still points to the same schedule.
  * Amounts get converted to/from the display currency, so allow rounding noise.
  */
 function sameMortgage(a: any, b: any): boolean {
   if (!a?.amount || !b?.amount) return false;
-  return Math.abs(a.amount - b.amount) < 0.5
+  const type = rateTypeOf(a);
+  const same = Math.abs(a.amount - b.amount) < 0.5
     && a.interestRate === b.interestRate
     && a.years === b.years
-    && (a.periodsPerYear ?? 12) === (b.periodsPerYear ?? 12);
+    && (a.periodsPerYear ?? 12) === (b.periodsPerYear ?? 12)
+    && type === rateTypeOf(b);
+  if (!same || type === 'fixed') return same;
+  return a.fixedYears === b.fixedYears && a.spread === b.spread && a.euribor === b.euribor;
 }

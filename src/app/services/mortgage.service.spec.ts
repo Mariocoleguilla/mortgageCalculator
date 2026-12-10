@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { MortgageService } from './mortgage.service';
 import { AuthService } from './auth.service';
 import { DbService } from './db.service';
-import { clearAppStorage, FakeAuthService, FakeDbService, provideFirebaseFakes, SAMPLE_MORTGAGE } from 'src/testing/test-providers';
+import { clearAppStorage, FakeAuthService, FakeDbService, provideFirebaseFakes, SAMPLE_MORTGAGE, SAMPLE_VARIABLE_MORTGAGE } from 'src/testing/test-providers';
 
 describe('MortgageService', () => {
   let service: MortgageService;
@@ -184,6 +184,31 @@ describe('MortgageService', () => {
       service.setFormData({ ...SAMPLE_MORTGAGE, amount: SAMPLE_MORTGAGE.amount - 0.0001 });
 
       expect(service.selectedInstallment.value).toEqual(ROW);
+    });
+
+    it('should keep it when a fixed mortgage saved before rate types existed is saved as fixed', () => {
+      createService();
+      service.setFormData(SAMPLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+
+      service.setFormData({ ...SAMPLE_MORTGAGE, rateType: 'fixed' });
+
+      expect(service.selectedInstallment.value).toEqual(ROW);
+    });
+
+    it('should clear it when the rate type or the variable-rate terms change', () => {
+      createService();
+      service.setFormData(SAMPLE_VARIABLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+      service.setFormData({ ...SAMPLE_VARIABLE_MORTGAGE });
+      expect(service.selectedInstallment.value).toEqual(ROW);
+
+      service.setFormData({ ...SAMPLE_VARIABLE_MORTGAGE, euribor: 3 });
+      expect(service.selectedInstallment.value).toBeNull();
+
+      service.setSelectedInstallment(ROW);
+      service.setFormData({ ...SAMPLE_VARIABLE_MORTGAGE, euribor: 3, rateType: 'mixed' });
+      expect(service.selectedInstallment.value).toBeNull();
     });
   });
 

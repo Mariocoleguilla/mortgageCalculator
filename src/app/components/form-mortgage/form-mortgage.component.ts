@@ -1,12 +1,38 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormGroup, FormBuilder, Validators, ReactiveFormsModule } from '@angular/forms';
+import { AbstractControl, FormGroup, FormBuilder, ValidationErrors, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService } from 'src/app/services/currency.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { Subscription } from 'rxjs';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
+import { FormMortgage, RateType } from 'src/app/models/form-mortgage/form-mortgage.module';
+import { buildSchedule, fixedPeriods, rateTypeOf, totalPeriods, variableRate } from 'src/app/services/mortgage-schedule';
+
+/** Live summary shown under the form. Amounts in base currency (EUR). */
+export interface MortgagePreview {
+  payment: number;
+  totalInterest: number;
+  total: number;
+  /** Set when the rate changes during the term (variable/mixed). */
+  change: {
+    /** First payment at the new rate, and the year (1-based) it falls in. */
+    fromPeriod: number;
+    year: number;
+    rate: number;
+    payment: number;
+    /** Payment after the change if Euribor were 1 point higher. */
+    paymentIfEuriborUp: number;
+  } | null;
+}
+
+/** Fixed years must leave part of the term at the variable rate. */
+function fixedYearsWithinTerm(group: AbstractControl): ValidationErrors | null {
+  const { rateType, fixedYears, years } = group.value;
+  if (rateType === 'fixed' || fixedYears === null || fixedYears === undefined || !years) return null;
+  return fixedYears >= years ? { fixedYearsTooLong: true } : null;
+}
 
 @Component({
     selector: 'app-form-mortgage',
@@ -27,6 +53,15 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
   private hasMortgageDataSub!: Subscription;
   private previousRate = 1;
 
+  readonly rateTypeOptions: { value: RateType; label: string }[] = [
+    { value: 'fixed', label: 'Fija' },
+    { value: 'variable', label: 'Variable' },
+    { value: 'mixed', label: 'Mixta' },
+  ];
+
+  private previewCache: { key: string; value: MortgagePreview | null } | null = null;
+  private rateTypeSub?: Subscription;
+
   readonly periodOptions = [
     { value: 12, label: 'Mensual' },
     { value: 4, label: 'Trimestral' },
@@ -46,7 +81,47 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
       interestRate: [null, [Validators.required, Validators.min(0), Validators.max(100)]],
       years: [null, [Validators.required, Validators.min(1)]],
       periodsPerYear: [12, [Validators.required, Validators.min(1)]],
-    });
+      rateType: ['fixed' as RateType],
+      fixedYears: [null as number | null],
+      spread: [null as number | null],
+      euribor: [null as number | null],
+    }, { validators: fixedYearsWithinTerm });
+  }
+
+  get rateType(): RateType {
+    return this.mortgageForm.get('rateType')?.value ?? 'fixed';
+  }
+
+  /** A variable mortgage with no initial period starts straight at Euribor + spread. */
+  get needsInitialRate(): boolean {
+    return !(this.rateType === 'variable' && this.mortgageForm.get('fixedYears')?.value === 0);
+  }
+
+  setRateType(type: RateType): void {
+    const fixedYears = this.mortgageForm.get('fixedYears')?.value;
+    const patch: any = { rateType: type };
+    // Typical defaults: variable mortgages usually have 6–12 months at a fixed rate, mixed ones 5–15 years
+    if (type === 'variable' && (fixedYears === null || fixedYears > 2)) patch.fixedYears = 1;
+    if (type === 'mixed' && (fixedYears === null || fixedYears < 1)) patch.fixedYears = 10;
+    this.mortgageForm.patchValue(patch);
+  }
+
+  /** Validators of the variable-rate fields depend on the mortgage type. */
+  private applyRateValidators(): void {
+    const type = this.rateType;
+    const variable = type !== 'fixed';
+    const set = (name: string, validators: any[]) => {
+      const control = this.mortgageForm.get(name)!;
+      control.setValidators(validators);
+      control.updateValueAndValidity({ emitEvent: false });
+    };
+    set('fixedYears', variable ? [Validators.required, Validators.min(type === 'mixed' ? 1 : 0)] : []);
+    set('spread', variable ? [Validators.required, Validators.min(0), Validators.max(10)] : []);
+    set('euribor', variable ? [Validators.required, Validators.min(-1), Validators.max(15)] : []);
+    set('interestRate', this.needsInitialRate
+      ? [Validators.required, Validators.min(0), Validators.max(100)]
+      : []);
+    this.mortgageForm.updateValueAndValidity({ emitEvent: false });
   }
 
   ngOnInit(): void {
@@ -87,11 +162,18 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
         interestRate: existing.interestRate,
         years: existing.years,
         periodsPerYear: existing.periodsPerYear ?? 12,
+        rateType: rateTypeOf(existing),
+        fixedYears: existing.fixedYears ?? null,
+        spread: existing.spread ?? null,
+        euribor: existing.euribor ?? null,
       });
       this.formattedAmount = this.formatNumber(amountInCurrency);
     }
 
     this.previousRate = rate;
+
+    this.applyRateValidators();
+    this.rateTypeSub = this.mortgageForm.valueChanges.subscribe(() => this.applyRateValidators());
 
     // Listen to currency changes to convert the typed amount in real-time
     this.currencySub = this.currencyService.exchangeRate$.subscribe(newRate => {
@@ -153,11 +235,8 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
   }
 
   submitForm(): void {
-    const formData = { ...this.mortgageForm.value };
-    if (formData.amount) {
-      // Convert user input in active currency back to base EUR
-      formData.amount = this.currencyService.convertToBase(formData.amount);
-    }
+    const formData = this.toMortgage(this.mortgageForm.value);
+    if (!formData) return;
     this.mortgageService.setFormData(formData);
     this.router.navigate(['/features']);
   }
@@ -167,6 +246,7 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
     this.currencySub?.unsubscribe();
     this.authSub?.unsubscribe();
     this.hasMortgageDataSub?.unsubscribe();
+    this.rateTypeSub?.unsubscribe();
   }
 
   async login(): Promise<void> {
@@ -181,28 +261,82 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Mortgage as stored by the app (amount in base currency), or null while incomplete.
+   * Variable-rate fields are only kept for variable/mixed mortgages.
+   */
+  private toMortgage(v: any): FormMortgage | null {
+    const type: RateType = v.rateType ?? 'fixed';
+    if (!v.amount || v.amount < 1000 || !v.years || v.years < 1 || !v.periodsPerYear) return null;
+    const base = {
+      amount: this.currencyService.convertToBase(v.amount),
+      years: v.years,
+      periodsPerYear: v.periodsPerYear,
+    };
+    if (type === 'fixed') {
+      if (v.interestRate === null || v.interestRate < 0) return null;
+      return { ...base, interestRate: v.interestRate, rateType: 'fixed' };
+    }
+    if (v.fixedYears === null || v.fixedYears < 0 || v.fixedYears >= v.years
+      || v.spread === null || v.spread === undefined || v.euribor === null || v.euribor === undefined) return null;
+    const mortgage: FormMortgage = {
+      ...base, rateType: type, interestRate: v.interestRate,
+      fixedYears: v.fixedYears, spread: v.spread, euribor: v.euribor,
+    };
+    // No initial period: the whole loan runs at Euribor + spread
+    if (type === 'variable' && v.fixedYears === 0) mortgage.interestRate = variableRate(mortgage);
+    if (mortgage.interestRate === null || mortgage.interestRate === undefined || mortgage.interestRate < 0) return null;
+    return mortgage;
+  }
+
+  /** Live payment summary, or null while the form is incomplete. */
+  get preview(): MortgagePreview | null {
+    const key = JSON.stringify(this.mortgageForm.value) + this.currencyService.exchangeRate;
+    if (this.previewCache?.key !== key) {
+      this.previewCache = { key, value: this.computePreview() };
+    }
+    return this.previewCache.value;
+  }
+
+  private computePreview(): MortgagePreview | null {
+    const mortgage = this.toMortgage(this.mortgageForm.value);
+    if (!mortgage) return null;
+    const schedule = buildSchedule(mortgage);
+    if (!schedule.length) return null;
+    const totalInterest = schedule.reduce((sum, r) => sum + r.fees, 0);
+    const preview: MortgagePreview = {
+      payment: schedule[0].monthlyFee,
+      totalInterest,
+      total: mortgage.amount + totalInterest,
+      change: null,
+    };
+
+    const fixed = fixedPeriods(mortgage);
+    if (fixed > 0 && fixed < totalPeriods(mortgage)) {
+      const after = schedule[fixed];
+      const stressed = buildSchedule({ ...mortgage, euribor: (mortgage.euribor ?? 0) + 1 });
+      preview.change = {
+        fromPeriod: fixed + 1,
+        year: Math.floor(fixed / mortgage.periodsPerYear) + 1,
+        rate: after.rate,
+        payment: after.monthlyFee,
+        paymentIfEuriborUp: stressed[fixed]?.monthlyFee ?? after.monthlyFee,
+      };
+    }
+    return preview;
+  }
+
   /** Payment per period in base currency (EUR), or null while the form is incomplete. */
   get previewPayment(): number | null {
-    const { amount, interestRate, years, periodsPerYear } = this.mortgageForm.value;
-    if (!amount || amount < 1000 || interestRate === null || interestRate < 0 || !years || years < 1 || !periodsPerYear) {
-      return null;
-    }
-    const principal = this.currencyService.convertToBase(amount);
-    const n = years * periodsPerYear;
-    const r = interestRate / 100 / periodsPerYear;
-    return r === 0 ? principal / n : (principal * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+    return this.preview?.payment ?? null;
   }
 
   get previewTotal(): number | null {
-    const p = this.previewPayment;
-    if (p === null) return null;
-    const { years, periodsPerYear } = this.mortgageForm.value;
-    return p * years * periodsPerYear;
+    return this.preview?.total ?? null;
   }
 
   get previewInterest(): number | null {
-    const total = this.previewTotal;
-    return total === null ? null : total - this.currencyService.convertToBase(this.mortgageForm.value.amount);
+    return this.preview?.totalInterest ?? null;
   }
 
   get currencySymbol(): string {

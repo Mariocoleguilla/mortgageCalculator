@@ -13,15 +13,15 @@
         <span class="summary-value">{{ amount | currencyConvert }}</span>
       </div>
       <div class="summary-item">
-        <span class="summary-label">Interés</span>
-        <span class="summary-value">{{ interestRate }}%</span>
+        <span class="summary-label">{{ isVariable ? 'Interés (estimado)' : 'Interés' }}</span>
+        <span class="summary-value">{{ rateLabel }}</span>
       </div>
       <div class="summary-item">
         <span class="summary-label">Plazo</span>
         <span class="summary-value">{{ years }} años</span>
       </div>
       <div class="summary-item">
-        <span class="summary-label">Cuota mensual actual</span>
+        <span class="summary-label">{{ isVariable ? 'Cuota inicial' : 'Cuota mensual actual' }}</span>
         <span class="summary-value">{{ monthlyFee | currencyConvert }}</span>
       </div>
       <div class="summary-item">
