@@ -20,6 +20,7 @@ export class AppComponent {
   /** Firebase is restoring the session or downloading the user's data. */
   readonly loading$ = this.mortgageService.loading$;
   readonly authReady$ = this.authService.authReady$;
+  readonly cloudError$ = this.mortgageService.cloudError$;
 
   constructor(router: Router, private mortgageService: MortgageService, private authService: AuthService) {
     // Close the drawer on small screens after navigating (scrolling to top is done by the router)
@@ -28,6 +29,10 @@ export class AppComponent {
         this.isSidebarOpen = false;
       }
     });
+  }
+
+  dismissCloudError() {
+    this.mortgageService.dismissCloudError();
   }
 
   toggleSidebar() {
