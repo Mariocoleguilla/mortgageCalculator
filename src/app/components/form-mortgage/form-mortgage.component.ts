@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService } from 'src/app/services/currency.service';
 import { AuthService } from 'src/app/services/auth.service';
-import { Subscription } from 'rxjs';
+import { combineLatest, Subscription } from 'rxjs';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
 import { AmountInputDirective } from 'src/app/shared/amount-input.directive';
 import { FormMortgage, RateType } from 'src/app/models/form-mortgage/form-mortgage.module';
@@ -49,7 +49,12 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
   user: any = null;
   private warningSubscription!: Subscription;
   private authSub!: Subscription;
-  private hasMortgageDataSub!: Subscription;
+  private dataSub?: Subscription;
+  /**
+   * Go to the tools once the data has loaded: when the app opens on this page, or after
+   * signing in from it. Coming here later (e.g. from the header) means the user wants to edit.
+   */
+  private redirectWhenLoaded: boolean;
 
   readonly rateTypeOptions: { value: RateType; label: string }[] = [
     { value: 'fixed', label: 'Fija' },
@@ -84,6 +89,34 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
       spread: [null as number | null],
       euribor: [null as number | null],
     }, { validators: fixedYearsWithinTerm });
+    this.redirectWhenLoaded = !this.router.navigated;
+  }
+
+  /** There is already a mortgage: the page edits it instead of creating one. */
+  get isEditing(): boolean {
+    return !!this.mortgageService.formData.value?.amount;
+  }
+
+  /** Installment picked in the table, which is cleared if the loan changes. */
+  get selectedInstallmentPeriod(): number | null {
+    return this.mortgageService.selectedInstallment.value?.period ?? null;
+  }
+
+  cancelEdit(): void {
+    this.router.navigate(['/features']);
+  }
+
+  private fillForm(existing: FormMortgage): void {
+    this.mortgageForm.patchValue({
+      amount: existing.amount,
+      interestRate: existing.interestRate,
+      years: existing.years,
+      periodsPerYear: existing.periodsPerYear ?? 12,
+      rateType: rateTypeOf(existing),
+      fixedYears: existing.fixedYears ?? null,
+      spread: existing.spread ?? null,
+      euribor: existing.euribor ?? null,
+    });
   }
 
   get rateType(): RateType {
@@ -131,39 +164,20 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
       }
     });
 
-    this.authSub = this.authService.user$.subscribe(u => {
-      this.user = u;
-      // When a logged-in user already has mortgage data (loaded from local cache
-      // or just synced from Firestore), skip this page and go straight to features.
-      if (u && this.mortgageService.hasMortgageData) {
-        this.router.navigate(['/features']);
-        return;
-      }
-    });
+    this.authSub = this.authService.user$.subscribe(u => this.user = u);
 
-    // Also react when Firestore finishes loading the data asynchronously
-    // (the user object may already be set but data arrives moments later)
-    this.hasMortgageDataSub = this.mortgageService.hasMortgageData$.subscribe(hasMortgage => {
-      if (hasMortgage && this.authService.currentUser) {
-        this.router.navigate(['/features']);
-        return;
-      }
-    });
-
-    // Load existing data from session if available (amounts are kept in EUR, the field shows the active currency)
-    const existing = this.mortgageService.formData.value;
-    if (existing && existing.amount) {
-      this.mortgageForm.patchValue({
-        amount: existing.amount,
-        interestRate: existing.interestRate,
-        years: existing.years,
-        periodsPerYear: existing.periodsPerYear ?? 12,
-        rateType: rateTypeOf(existing),
-        fixedYears: existing.fixedYears ?? null,
-        spread: existing.spread ?? null,
-        euribor: existing.euribor ?? null,
+    // Fill the form with the saved mortgage, also when it arrives later from the cloud
+    // (unless the user has already started editing), and on entering the app send a
+    // signed-in user who already has a mortgage straight to the tools.
+    this.dataSub = combineLatest([this.mortgageService.loading$, this.mortgageService.formData$])
+      .subscribe(([loading, mortgage]) => {
+        if (mortgage?.amount && this.mortgageForm.pristine) this.fillForm(mortgage);
+        if (loading || !this.redirectWhenLoaded) return;
+        this.redirectWhenLoaded = false;
+        if (mortgage?.amount && this.authService.currentUser) {
+          this.router.navigate(['/features']);
+        }
       });
-    }
 
     this.applyRateValidators();
     this.rateTypeSub = this.mortgageForm.valueChanges.subscribe(() => this.applyRateValidators());
@@ -180,18 +194,17 @@ export class FormMortgageComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.warningSubscription?.unsubscribe();
     this.authSub?.unsubscribe();
-    this.hasMortgageDataSub?.unsubscribe();
+    this.dataSub?.unsubscribe();
     this.rateTypeSub?.unsubscribe();
   }
 
   async login(): Promise<void> {
     try {
+      // Once the cloud data has loaded, a saved mortgage takes the user to the tools
+      this.redirectWhenLoaded = true;
       await this.authService.loginWithGoogle();
-      // On success, redirect to features if we have mortgage data loaded
-      if (this.mortgageService.hasMortgageData) {
-        this.router.navigate(['/features']);
-      }
     } catch (err) {
+      this.redirectWhenLoaded = false;
       console.error('Login error from mortgage form:', err);
     }
   }

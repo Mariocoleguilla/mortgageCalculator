@@ -10,7 +10,14 @@ import { DbService } from 'src/app/services/db.service';
 export class FakeAuthService {
   private _user = new BehaviorSubject<any | null>(null);
   user$ = this._user.asObservable();
+  private _authReady = new BehaviorSubject<boolean>(true);
+  authReady$ = this._authReady.asObservable();
   isMockMode = true;
+
+  /** Simulates Firebase still restoring the session. */
+  setAuthReady(ready: boolean): void {
+    this._authReady.next(ready);
+  }
 
   get currentUser(): any {
     return this._user.value;

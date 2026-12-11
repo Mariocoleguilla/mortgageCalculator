@@ -212,6 +212,48 @@ describe('MortgageService', () => {
     });
   });
 
+  describe('loading$', () => {
+    it('should be loading while the session is restored and the cloud data downloads', async () => {
+      createService();
+      const states: boolean[] = [];
+      service.loading$.subscribe(l => states.push(l));
+      expect(states).toEqual([false]);
+
+      let release!: (v: any) => void;
+      db.getUserData.and.returnValue(new Promise(resolve => release = resolve));
+      auth.setUser({ uid: 'u1' });
+      expect(states[states.length - 1]).toBeTrue();
+
+      release({ mortgage: SAMPLE_MORTGAGE, savings: null, installment: null });
+      await new Promise(resolve => setTimeout(resolve));
+      expect(states[states.length - 1]).toBeFalse();
+      expect(service.formData.value).toEqual(SAMPLE_MORTGAGE);
+    });
+
+    it('should stop loading even if the cloud read fails', async () => {
+      createService();
+      spyOn(console, 'error');
+      db.getUserData.and.rejectWith(new Error('offline'));
+      let loading = true;
+      service.loading$.subscribe(l => loading = l);
+
+      auth.setUser({ uid: 'u1' });
+      await new Promise(resolve => setTimeout(resolve));
+
+      expect(loading).toBeFalse();
+    });
+
+    it('should be loading until Firebase reports the session', () => {
+      createService();
+      auth.setAuthReady(false);
+      let loading = false;
+      service.loading$.subscribe(l => loading = l);
+      expect(loading).toBeTrue();
+      auth.setAuthReady(true);
+      expect(loading).toBeFalse();
+    });
+  });
+
   it('should delete all the cloud data on clearFormData while logged in', async () => {
     createService();
     await login();

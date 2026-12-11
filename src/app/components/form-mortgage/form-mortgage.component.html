@@ -1,7 +1,12 @@
 <div class="form-page">
   <div class="form-intro">
-    <h2>Calcula tu hipoteca</h2>
-    <p class="subtitle">Introduce los datos de tu hipoteca para acceder a todas las herramientas de análisis</p>
+    @if (isEditing) {
+      <h2>Edita tu hipoteca</h2>
+      <p class="subtitle">Cambia los datos y guarda: todas las herramientas se recalculan con ellos</p>
+    } @else {
+      <h2>Calcula tu hipoteca</h2>
+      <p class="subtitle">Introduce los datos de tu hipoteca para acceder a todas las herramientas de análisis</p>
+    }
   </div>
 
   @if (!user) {
@@ -230,9 +235,21 @@
       </div>
     }
 
+    @if (isEditing && selectedInstallmentPeriod !== null && mortgageForm.dirty) {
+      <p class="edit-note" role="note">
+        Si cambias los datos del préstamo se quitará la cuota seleccionada (#{{ selectedInstallmentPeriod }}),
+        porque ya no corresponderá a la nueva tabla.
+      </p>
+    }
+
     <!-- Submit Button -->
-    <button type="submit" id="submit-mortgage-form" class="submit-btn" [disabled]="mortgageForm.invalid" >
-      Ver herramientas →
-    </button>
+    <div class="form-actions" [class.editing]="isEditing">
+      @if (isEditing) {
+        <button type="button" id="cancel-edit" class="secondary-btn" (click)="cancelEdit()">Cancelar</button>
+      }
+      <button type="submit" id="submit-mortgage-form" class="submit-btn" [disabled]="mortgageForm.invalid">
+        {{ isEditing ? 'Guardar cambios' : 'Ver herramientas →' }}
+      </button>
+    </div>
   </form>
 </div>

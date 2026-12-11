@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, combineLatest, map, Observable } from 'rxjs';
 import { AuthService } from './auth.service';
 import { DbService } from './db.service';
 import { rateTypeOf, ScheduleRow } from './mortgage-schedule';
@@ -16,6 +16,13 @@ const SESSION_KEY_SAVINGS = 'mortgageSavingsData';
   providedIn: 'root'
 })
 export class MortgageService {
+
+  /** True while the user's data is being downloaded from Firestore after signing in. */
+  private _syncing = new BehaviorSubject<boolean>(false);
+  syncing$ = this._syncing.asObservable();
+
+  /** Firebase is still restoring the session or downloading the user's data. */
+  loading$!: Observable<boolean>;
 
   private _hasMortgageData = new BehaviorSubject<boolean>(false);
   hasMortgageData$ = this._hasMortgageData.asObservable();
@@ -79,6 +86,10 @@ export class MortgageService {
       }
     }
 
+    this.loading$ = combineLatest([this.authService.authReady$, this._syncing]).pipe(
+      map(([ready, syncing]) => !ready || syncing),
+    );
+
     // Sync Firestore data when user authentication state changes
     this.authService.user$.subscribe(user => {
       if (user) {
@@ -93,6 +104,17 @@ export class MortgageService {
    * mortgage it was picked from, so it follows the mortgage that ends up active.
    */
   private async syncWithCloud(uid: string): Promise<void> {
+    this._syncing.next(true);
+    try {
+      await this.applyCloudData(uid);
+    } catch (error) {
+      console.error('Could not load the cloud data:', error);
+    } finally {
+      this._syncing.next(false);
+    }
+  }
+
+  private async applyCloudData(uid: string): Promise<void> {
     const cloudData = await this.dbService.getUserData(uid);
     if (!cloudData) return;
 

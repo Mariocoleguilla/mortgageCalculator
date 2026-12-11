@@ -2,7 +2,8 @@ import { Component, Input, Output, EventEmitter, OnInit, OnDestroy } from '@angu
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { AuthService } from 'src/app/services/auth.service';
-import { Subscription } from 'rxjs';
+import { filter, firstValueFrom, Subscription } from 'rxjs';
+import { MortgageService } from 'src/app/services/mortgage.service';
 
 @Component({
   selector: 'app-sidebar',
@@ -27,6 +28,7 @@ export class SidebarComponent implements OnInit, OnDestroy {
 
   constructor(
     private authService: AuthService,
+    private mortgageService: MortgageService,
     private router: Router
   ) {}
 
@@ -58,11 +60,9 @@ export class SidebarComponent implements OnInit, OnDestroy {
   async login(): Promise<void> {
     try {
       await this.authService.loginWithGoogle();
-      // On successful login, check if mortgage data exists and redirect to features
-      const hasData = this.authService.currentUser && 
-                      (this.user || localStorage.getItem('mock_user')) && // Make sure auth service state updated
-                      sessionStorage.getItem('mortgageFormData');
-      if (hasData) {
+      // Wait for the cloud data; if a mortgage was saved, leave the empty form for the tools
+      await firstValueFrom(this.mortgageService.loading$.pipe(filter(loading => !loading)));
+      if (this.mortgageService.hasMortgageData && this.router.url.startsWith('/home')) {
         this.router.navigate(['/features']);
       }
     } catch (error) {

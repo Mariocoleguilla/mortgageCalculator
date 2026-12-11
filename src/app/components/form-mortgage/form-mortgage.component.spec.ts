@@ -2,7 +2,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { FormMortgageComponent } from './form-mortgage.component';
 import { MortgageService } from 'src/app/services/mortgage.service';
-import { clearAppStorage, provideFirebaseFakes, SAMPLE_MORTGAGE, SAMPLE_VARIABLE_MORTGAGE } from 'src/testing/test-providers';
+import { AuthService } from 'src/app/services/auth.service';
+import { clearAppStorage, FakeAuthService, provideFirebaseFakes, SAMPLE_MORTGAGE, SAMPLE_VARIABLE_MORTGAGE } from 'src/testing/test-providers';
 
 describe('FormMortgageComponent', () => {
   let component: FormMortgageComponent;
@@ -32,7 +33,30 @@ describe('FormMortgageComponent', () => {
     fixture.detectChanges();
   }
 
-  beforeEach(() => clearAppStorage());
+  let router: Router;
+  let mortgageService_setBefore: any = null;
+
+  /** Creates the form as if the user navigated to it from another page (or as the app's first page). */
+  async function setupAfterNavigation(user: any = null, landing = false): Promise<void> {
+    await TestBed.configureTestingModule({
+      imports: [FormMortgageComponent],
+      providers: [provideRouter([]), ...provideFirebaseFakes()],
+    }).compileComponents();
+    mortgageService = TestBed.inject(MortgageService);
+    router = TestBed.inject(Router);
+    spyOn(router, 'navigate').and.resolveTo(true);
+    router.navigated = !landing;
+    if (user) (TestBed.inject(AuthService) as unknown as FakeAuthService).setUser(user);
+    if (mortgageService_setBefore) mortgageService.setFormData(mortgageService_setBefore);
+    fixture = TestBed.createComponent(FormMortgageComponent);
+    component = fixture.componentInstance;
+    el = fixture.nativeElement;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  beforeEach(() => { clearAppStorage(); mortgageService_setBefore = null; });
   afterEach(() => clearAppStorage());
 
   it('should create with an invalid, empty form', async () => {
@@ -180,6 +204,64 @@ describe('FormMortgageComponent', () => {
       expect(component.rateType).toBe('variable');
       expect(component.mortgageForm.value.euribor).toBe(2.2);
       expect(el.querySelector('.variable-box')).toBeTruthy();
+    });
+  });
+
+  describe('editing a saved mortgage', () => {
+    it('should stay on the form, prefilled, when the user comes to edit', async () => {
+      mortgageService_setBefore = SAMPLE_MORTGAGE;
+      await setupAfterNavigation();
+      expect(router.navigate).not.toHaveBeenCalledWith(['/features']);
+      expect(el.querySelector('h2')?.textContent).toContain('Edita tu hipoteca');
+      expect((el.querySelector('#submit-mortgage-form') as HTMLButtonElement).textContent).toContain('Guardar cambios');
+      expect((el.querySelector('#interestRate') as HTMLInputElement).value).toBe('2.5');
+    });
+
+    it('should stay even when signed in, save the changes and go back to the tools', async () => {
+      mortgageService_setBefore = SAMPLE_MORTGAGE;
+      await setupAfterNavigation({ uid: 'u1' });
+      expect(router.navigate).not.toHaveBeenCalledWith(['/features']);
+
+      component.mortgageForm.patchValue({ interestRate: 3 });
+      component.mortgageForm.markAsDirty();
+      fixture.detectChanges();
+      (el.querySelector('#submit-mortgage-form') as HTMLButtonElement).click();
+
+      expect(mortgageService.formData.value?.interestRate).toBe(3);
+      expect(router.navigate).toHaveBeenCalledWith(['/features']);
+    });
+
+    it('should cancel without saving', async () => {
+      mortgageService_setBefore = SAMPLE_MORTGAGE;
+      await setupAfterNavigation();
+      component.mortgageForm.patchValue({ interestRate: 9 });
+      (el.querySelector('#cancel-edit') as HTMLButtonElement).click();
+      expect(mortgageService.formData.value?.interestRate).toBe(2.5);
+      expect(router.navigate).toHaveBeenCalledWith(['/features']);
+    });
+
+    it('should warn that the selected installment will be cleared', async () => {
+      mortgageService_setBefore = SAMPLE_MORTGAGE;
+      await setupAfterNavigation();
+      mortgageService.setSelectedInstallment({ period: 24, remainingCapital: 170000 });
+      component.mortgageForm.markAsDirty();
+      fixture.detectChanges();
+      expect(el.querySelector('.edit-note')?.textContent).toContain('#24');
+    });
+
+    it('should send a signed-in user with a saved mortgage to the tools when the app opens here', async () => {
+      mortgageService_setBefore = SAMPLE_MORTGAGE;
+      await setupAfterNavigation({ uid: 'u1' }, /* landing */ true);
+      expect(router.navigate).toHaveBeenCalledWith(['/features']);
+    });
+
+    it('should fill a pristine form when the cloud data arrives later', async () => {
+      await setupAfterNavigation();
+      expect(component.isEditing).toBeFalse();
+      mortgageService.setFormData(SAMPLE_VARIABLE_MORTGAGE);
+      fixture.detectChanges();
+      expect(component.rateType).toBe('variable');
+      expect(component.mortgageForm.value.euribor).toBe(2.2);
     });
   });
 
