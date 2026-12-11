@@ -1,6 +1,6 @@
 # Mortgage Calculator
 
-Calculadora de hipotecas en Angular: tabla de amortización, simuladores de amortización anticipada y recurrente, comparador "¿amortizar o ahorrar?" y calculadora de ahorro.
+Calculadora de hipotecas en Angular (fijas, variables y mixtas): tabla de amortización, simulador de amortización anticipada (pago único o periódico, reduciendo plazo o cuota), comparador "¿amortizar o ahorrar?" y calculadora de ahorro.
 
 🌐 **Producción:** https://mc.mariocoleguilla.com/
 

@@ -1,16 +1,9 @@
-import { Component, OnInit } from '@angular/core';
+import { Component } from '@angular/core';
 
 @Component({
-    selector: 'app-error',
-    templateUrl: './error.component.html',
-    styleUrls: ['./error.component.sass'],
-    standalone: false
+  selector: 'app-error',
+  standalone: true,
+  templateUrl: './error.component.html',
+  styleUrls: ['./error.component.sass'],
 })
-export class ErrorComponent implements OnInit {
-
-  constructor() { }
-
-  ngOnInit(): void {
-  }
-
-}
+export class ErrorComponent {}

@@ -6,6 +6,10 @@ import { combineLatest, Subscription } from 'rxjs';
 import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService } from 'src/app/services/currency.service';
 import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
+import { AmountInputDirective } from 'src/app/shared/amount-input.directive';
+import { formatMonths, niceTicks } from 'src/app/shared/format';
+
+export { formatMonths, niceTicks };
 import { BackButtonComponent } from 'src/app/components/back-button/back-button.component';
 import {
   annuityPayment,
@@ -14,12 +18,18 @@ import {
   simulatePrepayVsSave,
   YearPoint,
 } from 'src/app/services/prepay-vs-save.calculator';
+import {
+  fixedPeriods, isVariableRate, rateForPeriod, totalPeriods, variableRate,
+} from 'src/app/services/mortgage-schedule';
 
 /** Inputs the user can edit. Amounts are stored in EUR (the app's base currency). */
 interface PrepayVsSaveForm {
   remainingCapital: number | null;
   remainingMonths: number | null;
   mortgageRate: number | null;
+  /** Variable/mixed mortgages still in the initial period: rate after the review and months until it. */
+  mortgageRateAfter: number | null;
+  rateChangeMonth: number | null;
   amount: number | null;
   strategy: PrepayStrategy;
   prepaymentFee: number | null;
@@ -45,7 +55,7 @@ const SESSION_KEY = 'mortgagePrepayVsSave';
  * Fields that describe the mortgage today. They always come from the mortgage data and
  * the installment selected in the amortization table, so they are never persisted here.
  */
-const MORTGAGE_FIELDS = ['remainingCapital', 'remainingMonths', 'mortgageRate'] as const;
+const MORTGAGE_FIELDS = ['remainingCapital', 'remainingMonths', 'mortgageRate', 'mortgageRateAfter', 'rateChangeMonth'] as const;
 type UserFields = Omit<PrepayVsSaveForm, typeof MORTGAGE_FIELDS[number]>;
 
 // Spanish tax brackets for savings income (base del ahorro, 2025)
@@ -61,17 +71,23 @@ export const SAVINGS_TAX_BRACKETS = [
 @Component({
   selector: 'app-prepay-vs-save',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, CurrencyConvertPipe, BackButtonComponent],
+  imports: [CommonModule, FormsModule, RouterModule, CurrencyConvertPipe, BackButtonComponent, AmountInputDirective],
   templateUrl: './prepay-vs-save.component.html',
   styleUrls: ['./prepay-vs-save.component.sass'],
 })
 export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly taxBrackets = SAVINGS_TAX_BRACKETS;
 
+  /** The mortgage is variable/mixed, and its rate will still change during the remaining term. */
+  isVariable = false;
+  hasRateChange = false;
+
   form: PrepayVsSaveForm = {
     remainingCapital: null,
     remainingMonths: null,
     mortgageRate: null,
+    mortgageRateAfter: null,
+    rateChangeMonth: null,
     amount: null,
     strategy: 'term',
     prepaymentFee: 0,
@@ -85,10 +101,6 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   /** Where the remaining capital/term were taken from, for the hint under the inputs. */
   source: 'installment' | 'start' | 'custom' = 'start';
   sourcePeriod: number | null = null;
-
-  /** Formatted (thousand separators) values shown in the amount inputs, in the active currency. */
-  formattedCapital = '';
-  formattedAmount = '';
 
   result: PrepayVsSaveResult | null = null;
 
@@ -139,13 +151,9 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
           }
           this.applyMortgageSituation();
-          this.refreshFormattedAmounts();
           this.recalculate();
         })
     );
-
-    // Re-format the amount inputs when the display currency changes
-    this.subs.add(this.currencyService.exchangeRate$.subscribe(() => this.refreshFormattedAmounts()));
   }
 
   ngAfterViewInit(): void {
@@ -175,12 +183,20 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   /** Takes today's situation from the selected installment (amortization table) or the mortgage start. */
   applyMortgageSituation(): void {
     const mortgage = this.mortgageService.formData.value;
+    if (!mortgage) return;
     const periodsPerYear = mortgage.periodsPerYear || 12;
     // The comparison works with monthly payments; quarterly/annual mortgages are converted to months
     const totalMonths = Math.round(mortgage.years * 12);
     const installment = this.mortgageService.selectedInstallment.value;
 
-    this.form.mortgageRate = mortgage.interestRate;
+    // Variable/mixed: today's rate, and the future one if the initial period hasn't ended yet
+    const paid = installment?.period ?? 0;
+    const fixed = fixedPeriods(mortgage);
+    this.isVariable = isVariableRate(mortgage);
+    this.hasRateChange = this.isVariable && paid < fixed && fixed < totalPeriods(mortgage);
+    this.form.mortgageRate = rateForPeriod(mortgage, paid + 1);
+    this.form.mortgageRateAfter = this.hasRateChange ? variableRate(mortgage) : null;
+    this.form.rateChangeMonth = this.hasRateChange ? Math.round((fixed - paid) * (12 / periodsPerYear)) : null;
     if (installment) {
       this.form.remainingCapital = round2(installment.remainingCapital);
       this.form.remainingMonths = Math.round((mortgage.years * periodsPerYear - installment.period) * (12 / periodsPerYear));
@@ -202,24 +218,12 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
 
   resetToMortgage(): void {
     this.applyMortgageSituation();
-    this.refreshFormattedAmounts();
     this.recalculate();
   }
 
   // ---------------------------------------------------------------------------
   // Inputs
   // ---------------------------------------------------------------------------
-
-  onCapitalInput(event: Event): void {
-    this.form.remainingCapital = this.readAmountInput(event, v => this.formattedCapital = v);
-    this.source = 'custom';
-    this.recalculate();
-  }
-
-  onAmountInput(event: Event): void {
-    this.form.amount = this.readAmountInput(event, v => this.formattedAmount = v);
-    this.recalculate();
-  }
 
   onFieldChange(markCustom = false): void {
     if (markCustom) this.source = 'custom';
@@ -229,33 +233,6 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
   setStrategy(strategy: PrepayStrategy): void {
     this.form.strategy = strategy;
     this.recalculate();
-  }
-
-  /** Parses a "180.000"-style input in the active currency, re-formats it and returns the EUR value. */
-  private readAmountInput(event: Event, setFormatted: (v: string) => void): number | null {
-    const input = event.target as HTMLInputElement;
-    const digits = input.value.replace(/\D/g, '');
-    const value = digits ? parseInt(digits, 10) : null;
-    const formatted = value === null ? '' : value.toLocaleString('de-DE');
-    setFormatted(formatted);
-
-    // Keep the caret next to the same digit after re-formatting
-    const digitsBeforeCaret = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
-    input.value = formatted;
-    let caret = 0;
-    for (let seen = 0; caret < formatted.length && seen < digitsBeforeCaret; caret++) {
-      if (/\d/.test(formatted[caret])) seen++;
-    }
-    input.setSelectionRange(caret, caret);
-
-    return value === null ? null : this.currencyService.convertToBase(value);
-  }
-
-  private refreshFormattedAmounts(): void {
-    const rate = this.currencyService.exchangeRate;
-    const fmt = (eur: number | null) => eur === null ? '' : Math.round(eur * rate).toLocaleString('de-DE');
-    this.formattedCapital = fmt(this.form.remainingCapital);
-    this.formattedAmount = fmt(this.form.amount);
   }
 
   // ---------------------------------------------------------------------------
@@ -294,6 +271,8 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
     return !!f.remainingCapital && f.remainingCapital > 0
       && !!f.remainingMonths && f.remainingMonths >= 1
       && f.mortgageRate !== null && f.mortgageRate >= 0
+      && (!this.hasRateChange || (f.mortgageRateAfter !== null && f.mortgageRateAfter >= 0
+        && f.rateChangeMonth !== null && f.rateChangeMonth >= 0))
       && !!f.amount && f.amount > 0
       && f.savingsRate !== null && f.savingsRate >= 0
       && (!f.hasPromo || (!!f.promoMonths && f.promoMonths > 0 && f.rateAfterPromo !== null && f.rateAfterPromo >= 0));
@@ -315,6 +294,8 @@ export class PrepayVsSaveComponent implements OnInit, AfterViewInit, OnDestroy {
       remainingCapital: f.remainingCapital!,
       remainingMonths: Math.round(f.remainingMonths!),
       mortgageRate: f.mortgageRate!,
+      mortgageRateAfter: this.hasRateChange ? f.mortgageRateAfter : null,
+      rateChangeMonth: this.hasRateChange ? f.rateChangeMonth : null,
       amount: f.amount!,
       savingsRate: f.savingsRate!,
       taxRate: f.taxRate,
@@ -426,34 +407,6 @@ function withoutMortgageFields<T extends object>(form: T): Partial<UserFields> {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
-}
-
-/** "25 años y 3 meses", "8 meses", "1 año". */
-export function formatMonths(total: number): string {
-  const months = Math.max(0, Math.round(total));
-  const y = Math.floor(months / 12);
-  const m = months % 12;
-  const years = y ? `${y} ${y === 1 ? 'año' : 'años'}` : '';
-  const rest = m ? `${m} ${m === 1 ? 'mes' : 'meses'}` : '';
-  if (years && rest) return `${years} y ${rest}`;
-  return years || rest || '0 meses';
-}
-
-/** Round axis ticks (1/2/5 × 10^n) that include 0 and cover [min, max]. */
-export function niceTicks(min: number, max: number, target = 4): number[] {
-  if (min === max) {
-    max = min + 1;
-  }
-  const raw = (max - min) / target;
-  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1, 2, 5, 10].map(f => f * pow).find(s => s >= raw) ?? 10 * pow;
-  const start = Math.floor(min / step) * step;
-  const end = Math.ceil(max / step) * step;
-  const ticks: number[] = [];
-  for (let v = start; v <= end + step / 2; v += step) {
-    ticks.push(Math.abs(v) < step / 1e6 ? 0 : v);
-  }
-  return ticks;
 }
 
 /** Bar from the zero line to `yValue` with rounded corners only on the data end. */

@@ -122,6 +122,35 @@ describe('prepay-vs-save calculator', () => {
     expect(r.yearly.map(y => y.year)).toEqual([1, 2, 3]);
   });
 
+  describe('variable mortgage (rate review)', () => {
+    it('should give the same result when the rate does not actually change', () => {
+      const same = simulatePrepayVsSave({ ...base, mortgageRateAfter: base.mortgageRate, rateChangeMonth: 12 });
+      const plain = simulatePrepayVsSave(base);
+      expect(same.advantage).toBeCloseTo(plain.advantage, 6);
+    });
+
+    it('should make prepaying worth more when the rate goes up', () => {
+      const up = simulatePrepayVsSave({ ...base, mortgageRateAfter: base.mortgageRate + 2, rateChangeMonth: 12 });
+      const plain = simulatePrepayVsSave(base);
+      expect(up.advantage).toBeGreaterThan(plain.advantage);
+      expect(up.mortgageInterestSaved).toBeGreaterThan(plain.mortgageInterestSaved);
+      expect(up.breakEvenSavingsRate!).toBeGreaterThan(plain.breakEvenSavingsRate!);
+    });
+
+    it('should still repay both loans by the end of the term', () => {
+      for (const strategy of ['term', 'payment'] as const) {
+        const r = simulatePrepayVsSave({ ...base, strategy, mortgageRateAfter: 4, rateChangeMonth: 6 });
+        expect(r.saveFinalWorth).toBeGreaterThan(0);
+        expect(r.monthsAfterPrepay).toBeLessThanOrEqual(base.remainingMonths);
+      }
+    });
+
+    it('should ignore a review outside the remaining term', () => {
+      const late = simulatePrepayVsSave({ ...base, mortgageRateAfter: 9, rateChangeMonth: base.remainingMonths });
+      expect(late.advantage).toBeCloseTo(simulatePrepayVsSave(base).advantage, 6);
+    });
+  });
+
   it('should return no break-even rate for invalid inputs', () => {
     expect(findBreakEvenRate({ ...base, amount: 0 })).toBeNull();
     expect(findBreakEvenRate({ ...base, remainingMonths: 0 })).toBeNull();

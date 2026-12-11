@@ -60,6 +60,27 @@ $border: var(--border-color)
   overflow: hidden
   text-overflow: ellipsis
 
+.kpi-sub
+  font-size: 0.75rem
+  color: var(--text-muted)
+
+  strong
+    color: var(--text-main)
+    white-space: nowrap
+
+.rate-note
+  display: flex
+  gap: 0.5rem
+  align-items: flex-start
+  margin-bottom: 1rem
+  padding: 0.65rem 0.85rem
+  font-size: 0.82rem
+  line-height: 1.45
+  color: var(--text-main)
+  background: var(--blue-bg)
+  border: 1px solid var(--blue-border)
+  border-radius: var(--radius-md, 10px)
+
   .highlight &
     color: $red
 
@@ -165,7 +186,7 @@ $border: var(--border-color)
   border: 1px solid #fde68a
   border-radius: var(--radius-sm)
 
-  html.dark &
+  :host-context(html.dark) &
     background: #422006
     border-color: #78350f
     color: #fef08a
@@ -242,6 +263,15 @@ table
 
   &.year-start td
     border-top: 1px solid var(--text-muted)
+
+  // First payment at the new (variable) rate
+  &.rate-change td
+    border-top: 2px dashed #3b82f6
+  &.rate-change .col-rate
+    color: #1d4ed8
+    font-weight: 700
+    :host-context(html.dark) &
+      color: #93c5fd
 
   &:first-child td
     border-top: none

@@ -13,6 +13,10 @@ export class AuthService {
   
   private _user = new BehaviorSubject<any | null>(null);
   user$ = this._user.asObservable();
+
+  /** False until Firebase has told us whether there is a signed-in user (restored session). */
+  private _authReady = new BehaviorSubject<boolean>(false);
+  authReady$ = this._authReady.asObservable();
   
   isMockMode = false;
 
@@ -37,6 +41,7 @@ export class AuthService {
         
         onAuthStateChanged(this.auth, (firebaseUser) => {
           this._user.next(firebaseUser);
+          if (!this._authReady.value) this._authReady.next(true);
         });
       } catch (error) {
         console.error('Failed to initialize Firebase Auth, falling back to Mock Mode:', error);
@@ -51,6 +56,8 @@ export class AuthService {
         }
       }
     }
+    // Mock mode (or a failed init) knows the session synchronously
+    if (this.isMockMode) this._authReady.next(true);
   }
 
   get currentUser(): any {

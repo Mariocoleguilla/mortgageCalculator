@@ -1,7 +1,12 @@
 import { Injectable } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, combineLatest, map, Observable } from 'rxjs';
 import { AuthService } from './auth.service';
 import { DbService } from './db.service';
+import { rateTypeOf, ScheduleRow } from './mortgage-schedule';
+import { FormMortgage } from '../models/form-mortgage/form-mortgage.module';
+
+/** Installment picked in the amortization table (older saves only have period and capital). */
+export type SelectedInstallment = Pick<ScheduleRow, 'period' | 'remainingCapital'> & Partial<ScheduleRow>;
 
 const SESSION_KEY = 'mortgageFormData';
 const SESSION_KEY_INSTALLMENT = 'mortgageSelectedInstallment';
@@ -11,6 +16,13 @@ const SESSION_KEY_SAVINGS = 'mortgageSavingsData';
   providedIn: 'root'
 })
 export class MortgageService {
+
+  /** True while the user's data is being downloaded from Firestore after signing in. */
+  private _syncing = new BehaviorSubject<boolean>(false);
+  syncing$ = this._syncing.asObservable();
+
+  /** Firebase is still restoring the session or downloading the user's data. */
+  loading$!: Observable<boolean>;
 
   private _hasMortgageData = new BehaviorSubject<boolean>(false);
   hasMortgageData$ = this._hasMortgageData.asObservable();
@@ -23,15 +35,15 @@ export class MortgageService {
     this._needsMortgageDataWarning.next(value);
   }
 
-  // Which simulator to navigate to when the user selects a table row
-  // 'one-time' → /simulator | 'recurring' → /recurring-simulator | null → /simulator (default)
-  pendingSimulatorRoute: '/simulator' | '/recurring-simulator' | '/prepay-vs-save' = '/simulator';
+  /** Tool to go back to when the user picks a row in the amortization table. */
+  pendingSimulatorRoute: '/simulator' | '/prepay-vs-save' = '/simulator';
 
-  public formData = new BehaviorSubject<any>({}); // Initial data
-  formData$ = this.formData.asObservable(); // Public Observable
+  /** The user's mortgage (amounts in EUR), or null before it is entered. */
+  public formData = new BehaviorSubject<FormMortgage | null>(null);
+  formData$ = this.formData.asObservable();
 
   // Persistently selected installment (from amortization table row click)
-  public selectedInstallment = new BehaviorSubject<any>(null);
+  public selectedInstallment = new BehaviorSubject<SelectedInstallment | null>(null);
   selectedInstallment$ = this.selectedInstallment.asObservable();
 
   // Persistently saved savings calculator data
@@ -74,6 +86,10 @@ export class MortgageService {
       }
     }
 
+    this.loading$ = combineLatest([this.authService.authReady$, this._syncing]).pipe(
+      map(([ready, syncing]) => !ready || syncing),
+    );
+
     // Sync Firestore data when user authentication state changes
     this.authService.user$.subscribe(user => {
       if (user) {
@@ -88,6 +104,17 @@ export class MortgageService {
    * mortgage it was picked from, so it follows the mortgage that ends up active.
    */
   private async syncWithCloud(uid: string): Promise<void> {
+    this._syncing.next(true);
+    try {
+      await this.applyCloudData(uid);
+    } catch (error) {
+      console.error('Could not load the cloud data:', error);
+    } finally {
+      this._syncing.next(false);
+    }
+  }
+
+  private async applyCloudData(uid: string): Promise<void> {
     const cloudData = await this.dbService.getUserData(uid);
     if (!cloudData) return;
 
@@ -124,7 +151,7 @@ export class MortgageService {
     }
   }
 
-  setFormData(data: any) {
+  setFormData(data: FormMortgage) {
     // An installment picked for another mortgage (amount, rate, term...) is no longer valid
     if (this.selectedInstallment.value && !sameMortgage(this.formData.value, data)) {
       this.clearSelectedInstallment();
@@ -153,7 +180,7 @@ export class MortgageService {
   }
 
   /** Saves the installment picked in the amortization table, locally and in the cloud. */
-  setSelectedInstallment(installment: any) {
+  setSelectedInstallment(installment: SelectedInstallment) {
     this.setInstallmentLocally(installment);
     const user = this.authService.currentUser;
     if (user) {
@@ -191,7 +218,7 @@ export class MortgageService {
 
   /** Clears this browser's copy only (the cloud is left untouched). */
   clearLocalData() {
-    this.formData.next({});
+    this.formData.next(null);
     sessionStorage.removeItem(SESSION_KEY);
     this._hasMortgageData.next(false);
     this.setInstallmentLocally(null);
@@ -199,7 +226,7 @@ export class MortgageService {
     sessionStorage.removeItem(SESSION_KEY_SAVINGS);
   }
 
-  private setInstallmentLocally(installment: any | null) {
+  private setInstallmentLocally(installment: SelectedInstallment | null) {
     this.selectedInstallment.next(installment);
     if (installment) {
       sessionStorage.setItem(SESSION_KEY_INSTALLMENT, JSON.stringify(installment));
@@ -215,13 +242,18 @@ export class MortgageService {
 }
 
 /**
- * True when both describe the same loan (same amount, rate, term and payment frequency).
+ * True when both describe the same loan (same amount, rates, term and payment frequency),
+ * so a selected installment still points to the same schedule.
  * Amounts get converted to/from the display currency, so allow rounding noise.
  */
-function sameMortgage(a: any, b: any): boolean {
+function sameMortgage(a: FormMortgage | null, b: FormMortgage | null): boolean {
   if (!a?.amount || !b?.amount) return false;
-  return Math.abs(a.amount - b.amount) < 0.5
+  const type = rateTypeOf(a);
+  const same = Math.abs(a.amount - b.amount) < 0.5
     && a.interestRate === b.interestRate
     && a.years === b.years
-    && (a.periodsPerYear ?? 12) === (b.periodsPerYear ?? 12);
+    && (a.periodsPerYear ?? 12) === (b.periodsPerYear ?? 12)
+    && type === rateTypeOf(b);
+  if (!same || type === 'fixed') return same;
+  return a!.fixedYears === b!.fixedYears && a!.spread === b!.spread && a!.euribor === b!.euribor;
 }

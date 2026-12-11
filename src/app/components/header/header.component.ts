@@ -3,15 +3,30 @@ import { Subscription } from 'rxjs';
 import { MortgageService } from 'src/app/services/mortgage.service';
 import { CurrencyService, Currency, SUPPORTED_CURRENCIES } from 'src/app/services/currency.service';
 import { Router } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { CurrencyConvertPipe } from 'src/app/pipes/currency-convert.pipe';
+import { RATE_TYPE_LABELS, rateSummary, rateTypeOf } from 'src/app/services/mortgage-schedule';
 
 @Component({
     selector: 'app-header',
     templateUrl: './header.component.html',
     styleUrls: ['./header.component.sass'],
-    standalone: false
+    standalone: true,
+    imports: [FormsModule, CurrencyConvertPipe],
 })
 export class HeaderComponent implements OnInit, OnDestroy {
   mortgageData: any = null;
+
+  /** "Interés" for fixed mortgages, "Variable"/"Mixta" otherwise. */
+  get rateLabel(): string {
+    const type = rateTypeOf(this.mortgageData);
+    return type === 'fixed' ? 'Interés' : RATE_TYPE_LABELS[type];
+  }
+
+  /** "2,5 %", or "2 % → 3,25 %" when the rate changes during the term. */
+  get rateValue(): string {
+    return this.mortgageData ? rateSummary(this.mortgageData) : '';
+  }
   selectedInstallment: any = null;
   isDarkMode = false;
   private sub!: Subscription;

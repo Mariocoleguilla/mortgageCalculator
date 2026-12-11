@@ -20,8 +20,15 @@
     <app-header></app-header>
   </header>
 
-  <main class="content-area" id="main-content" tabindex="-1">
+  @let loading = loading$ | async;
+  <main class="content-area" id="main-content" tabindex="-1" [attr.aria-busy]="loading" [attr.inert]="loading ? '' : null">
     <router-outlet></router-outlet>
+    @if (loading) {
+      <div class="app-loader" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="loader-text">{{ (authReady$ | async) ? 'Cargando tus datos…' : 'Comprobando tu sesión…' }}</span>
+      </div>
+    }
   </main>
 
   <footer>

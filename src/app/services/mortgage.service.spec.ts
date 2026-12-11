@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { MortgageService } from './mortgage.service';
 import { AuthService } from './auth.service';
 import { DbService } from './db.service';
-import { clearAppStorage, FakeAuthService, FakeDbService, provideFirebaseFakes, SAMPLE_MORTGAGE } from 'src/testing/test-providers';
+import { clearAppStorage, FakeAuthService, FakeDbService, provideFirebaseFakes, SAMPLE_MORTGAGE, SAMPLE_VARIABLE_MORTGAGE } from 'src/testing/test-providers';
 
 describe('MortgageService', () => {
   let service: MortgageService;
@@ -30,7 +30,7 @@ describe('MortgageService', () => {
   it('should start without mortgage data', () => {
     createService();
     expect(service.hasMortgageData).toBeFalse();
-    expect(service.formData.value).toEqual({});
+    expect(service.formData.value).toBeNull();
   });
 
   it('should store form data in memory and in sessionStorage', () => {
@@ -146,7 +146,7 @@ describe('MortgageService', () => {
       db.cloudData = { mortgage: { ...SAMPLE_MORTGAGE, amount: 250000 }, savings: null, installment: null };
       await login();
 
-      expect(service.formData.value.amount).toBe(250000);
+      expect(service.formData.value?.amount).toBe(250000);
       expect(service.selectedInstallment.value).toBeNull();
       expect(db.saveSelectedInstallment).not.toHaveBeenCalled();
     });
@@ -185,6 +185,73 @@ describe('MortgageService', () => {
 
       expect(service.selectedInstallment.value).toEqual(ROW);
     });
+
+    it('should keep it when a fixed mortgage saved before rate types existed is saved as fixed', () => {
+      createService();
+      service.setFormData(SAMPLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+
+      service.setFormData({ ...SAMPLE_MORTGAGE, rateType: 'fixed' });
+
+      expect(service.selectedInstallment.value).toEqual(ROW);
+    });
+
+    it('should clear it when the rate type or the variable-rate terms change', () => {
+      createService();
+      service.setFormData(SAMPLE_VARIABLE_MORTGAGE);
+      service.setSelectedInstallment(ROW);
+      service.setFormData({ ...SAMPLE_VARIABLE_MORTGAGE });
+      expect(service.selectedInstallment.value).toEqual(ROW);
+
+      service.setFormData({ ...SAMPLE_VARIABLE_MORTGAGE, euribor: 3 });
+      expect(service.selectedInstallment.value).toBeNull();
+
+      service.setSelectedInstallment(ROW);
+      service.setFormData({ ...SAMPLE_VARIABLE_MORTGAGE, euribor: 3, rateType: 'mixed' });
+      expect(service.selectedInstallment.value).toBeNull();
+    });
+  });
+
+  describe('loading$', () => {
+    it('should be loading while the session is restored and the cloud data downloads', async () => {
+      createService();
+      const states: boolean[] = [];
+      service.loading$.subscribe(l => states.push(l));
+      expect(states).toEqual([false]);
+
+      let release!: (v: any) => void;
+      db.getUserData.and.returnValue(new Promise(resolve => release = resolve));
+      auth.setUser({ uid: 'u1' });
+      expect(states[states.length - 1]).toBeTrue();
+
+      release({ mortgage: SAMPLE_MORTGAGE, savings: null, installment: null });
+      await new Promise(resolve => setTimeout(resolve));
+      expect(states[states.length - 1]).toBeFalse();
+      expect(service.formData.value).toEqual(SAMPLE_MORTGAGE);
+    });
+
+    it('should stop loading even if the cloud read fails', async () => {
+      createService();
+      spyOn(console, 'error');
+      db.getUserData.and.rejectWith(new Error('offline'));
+      let loading = true;
+      service.loading$.subscribe(l => loading = l);
+
+      auth.setUser({ uid: 'u1' });
+      await new Promise(resolve => setTimeout(resolve));
+
+      expect(loading).toBeFalse();
+    });
+
+    it('should be loading until Firebase reports the session', () => {
+      createService();
+      auth.setAuthReady(false);
+      let loading = false;
+      service.loading$.subscribe(l => loading = l);
+      expect(loading).toBeTrue();
+      auth.setAuthReady(true);
+      expect(loading).toBeFalse();
+    });
   });
 
   it('should delete all the cloud data on clearFormData while logged in', async () => {
@@ -197,13 +264,13 @@ describe('MortgageService', () => {
   it('should wipe everything on clearFormData', () => {
     createService();
     service.setFormData(SAMPLE_MORTGAGE);
-    service.setSelectedInstallment({ period: 1 });
+    service.setSelectedInstallment({ period: 1, remainingCapital: 179000 });
     service.setSavingsData({ monthlySalary: 2000 });
 
     service.clearFormData();
 
     expect(service.hasMortgageData).toBeFalse();
-    expect(service.formData.value).toEqual({});
+    expect(service.formData.value).toBeNull();
     expect(service.selectedInstallment.value).toBeNull();
     expect(service.savingsData.value).toBeNull();
     expect(sessionStorage.length).toBe(0);
