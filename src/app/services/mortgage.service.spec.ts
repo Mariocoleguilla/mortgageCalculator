@@ -254,6 +254,49 @@ describe('MortgageService', () => {
     });
   });
 
+  describe('cloud errors', () => {
+    it('should warn when the cloud data cannot be read', async () => {
+      createService();
+      db.getUserData.and.rejectWith(new Error('Failed to fetch'));
+      await login();
+      let message: string | null = null;
+      service.cloudError$.subscribe(m => message = m);
+      expect(message!).toContain('No se han podido cargar');
+      service.dismissCloudError();
+      expect(message).toBeNull();
+    });
+
+    it('should mention the security rules when Firestore denies access', async () => {
+      createService();
+      service.setFormData(SAMPLE_MORTGAGE);
+      db.saveMortgageData.and.rejectWith({ code: 'permission-denied' });
+      await login();
+      service.setFormData({ ...SAMPLE_MORTGAGE, interestRate: 3 });
+      await new Promise(resolve => setTimeout(resolve));
+      let message: string | null = null;
+      service.cloudError$.subscribe(m => message = m);
+      expect(message!).toContain('No se han podido guardar');
+      expect(message!).toContain('reglas de Firestore');
+    });
+
+    it('should load the readable docs and not overwrite a mortgage it could not read', async () => {
+      createService();
+      service.setFormData(SAMPLE_MORTGAGE);
+      db.cloudData = { mortgage: null, savings: { income: 2000 }, installment: null, failed: ['mortgage'] };
+      await login();
+      expect(db.saveMortgageData).not.toHaveBeenCalled();
+      expect(service.formData.value).toEqual(SAMPLE_MORTGAGE);
+      expect(service.savingsData.value).toEqual({ income: 2000 });
+    });
+
+    it('should load the mortgage even if another doc failed', async () => {
+      createService();
+      db.cloudData = { mortgage: SAMPLE_MORTGAGE, savings: null, installment: null, failed: ['installment'] };
+      await login();
+      expect(service.formData.value).toEqual(SAMPLE_MORTGAGE);
+    });
+  });
+
   it('should delete all the cloud data on clearFormData while logged in', async () => {
     createService();
     await login();

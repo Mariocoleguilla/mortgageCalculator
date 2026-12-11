@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { initializeApp, getApp, getApps } from 'firebase/app';
-import { getFirestore, doc, setDoc, getDoc, deleteDoc, Firestore } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, getDoc, deleteDoc, Firestore } from 'firebase/firestore/lite';
 import { environment } from 'src/environments/environment';
 import { AuthService } from './auth.service';
 
@@ -12,6 +12,8 @@ export interface UserCloudData {
   savings: any;
   /** Installment selected in the amortization table ("where I am today"). */
   installment: any;
+  /** Documents that could not be read (e.g. denied by the security rules); they come back as null. */
+  failed?: SettingsDoc[];
 }
 
 const SETTINGS_DOCS: SettingsDoc[] = ['mortgage', 'savings', 'installment'];
@@ -55,19 +57,25 @@ export class DbService {
       return { mortgage: read('mortgage'), savings: read('savings'), installment: read('installment') };
     }
 
-    try {
-      const [mortgage, savings, installment] = await Promise.all(
-        SETTINGS_DOCS.map(name => getDoc(doc(this.db!, 'users', uid, 'settings', name)))
-      );
-      return {
-        mortgage: mortgage.exists() ? mortgage.data() : null,
-        savings: savings.exists() ? savings.data() : null,
-        installment: installment.exists() ? installment.data() : null,
-      };
-    } catch (error) {
-      console.error('Error fetching user data from Firestore:', error);
-      return null;
+    // Each document is read on its own: one that fails (e.g. a rule that doesn't allow it)
+    // must not hide the others, as the mortgage is what the app needs most.
+    const results = await Promise.allSettled(
+      SETTINGS_DOCS.map(name => getDoc(doc(this.db!, 'users', uid, 'settings', name)))
+    );
+    const data: UserCloudData = { mortgage: null, savings: null, installment: null, failed: [] };
+    results.forEach((result, i) => {
+      const name = SETTINGS_DOCS[i];
+      if (result.status === 'fulfilled') {
+        data[name] = result.value.exists() ? result.value.data() : null;
+      } else {
+        console.error(`Error reading ${name} from Firestore:`, result.reason);
+        data.failed!.push(name);
+      }
+    });
+    if (data.failed!.length === SETTINGS_DOCS.length) {
+      throw results.map(r => (r as PromiseRejectedResult).reason)[0];
     }
+    return data;
   }
 
   async clearUserData(uid: string): Promise<void> {

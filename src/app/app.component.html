@@ -22,6 +22,12 @@
 
   @let loading = loading$ | async;
   <main class="content-area" id="main-content" tabindex="-1" [attr.aria-busy]="loading" [attr.inert]="loading ? '' : null">
+    @if (cloudError$ | async; as cloudError) {
+      <div class="cloud-error" role="alert">
+        <span>{{ cloudError }}</span>
+        <button type="button" (click)="dismissCloudError()" aria-label="Cerrar aviso">×</button>
+      </div>
+    }
     <router-outlet></router-outlet>
     @if (loading) {
       <div class="app-loader" role="status">

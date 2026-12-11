@@ -21,6 +21,14 @@ export class MortgageService {
   private _syncing = new BehaviorSubject<boolean>(false);
   syncing$ = this._syncing.asObservable();
 
+  /** Last problem talking to Firestore, shown to the user (null when everything is fine). */
+  private _cloudError = new BehaviorSubject<string | null>(null);
+  cloudError$ = this._cloudError.asObservable();
+
+  dismissCloudError(): void {
+    this._cloudError.next(null);
+  }
+
   /** Firebase is still restoring the session or downloading the user's data. */
   loading$!: Observable<boolean>;
 
@@ -109,6 +117,7 @@ export class MortgageService {
       await this.applyCloudData(uid);
     } catch (error) {
       console.error('Could not load the cloud data:', error);
+      this.reportCloudError('read', error);
     } finally {
       this._syncing.next(false);
     }
@@ -117,17 +126,24 @@ export class MortgageService {
   private async applyCloudData(uid: string): Promise<void> {
     const cloudData = await this.dbService.getUserData(uid);
     if (!cloudData) return;
+    // Documents that could not be read are left alone: neither loaded nor overwritten
+    const failed = new Set(cloudData.failed ?? []);
+    if (failed.size) this.reportCloudError('read', cloudData.failed);
 
     const localMortgage = this.formData.value;
     const localInstallment = this.selectedInstallment.value;
     const cloudMortgage = cloudData.mortgage?.amount ? cloudData.mortgage : null;
 
-    if (cloudMortgage) {
+    if (failed.has('mortgage')) {
+      // Keep whatever is local
+    } else if (cloudMortgage) {
       this.formData.next(cloudMortgage);
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(cloudMortgage));
       this._hasMortgageData.next(true);
 
-      if (cloudData.installment) {
+      if (failed.has('installment')) {
+        if (!sameMortgage(localMortgage, cloudMortgage)) this.setInstallmentLocally(null);
+      } else if (cloudData.installment) {
         this.setInstallmentLocally(cloudData.installment);
       } else if (localInstallment && sameMortgage(localMortgage, cloudMortgage)) {
         this.persist(this.dbService.saveSelectedInstallment(uid, localInstallment));
@@ -138,12 +154,14 @@ export class MortgageService {
     } else if (localMortgage?.amount) {
       // Firestore is empty but local has data, upload it
       this.persist(this.dbService.saveMortgageData(uid, localMortgage));
-      if (localInstallment) {
+      if (localInstallment && !failed.has('installment')) {
         this.persist(this.dbService.saveSelectedInstallment(uid, localInstallment));
       }
     }
 
-    if (cloudData.savings) {
+    if (failed.has('savings')) {
+      // Keep whatever is local
+    } else if (cloudData.savings) {
       this.savingsData.next(cloudData.savings);
       sessionStorage.setItem(SESSION_KEY_SAVINGS, JSON.stringify(cloudData.savings));
     } else if (this.savingsData.value) {
@@ -235,9 +253,19 @@ export class MortgageService {
     }
   }
 
-  /** Cloud writes are fire-and-forget: DbService logs failures, the local copy stays valid. */
+  /** Cloud writes are fire-and-forget: the local copy stays valid, but the user is told. */
   private persist(write: Promise<void>): void {
-    write.catch(() => { /* already logged by DbService */ });
+    write.catch(error => this.reportCloudError('write', error));
+  }
+
+  private reportCloudError(kind: 'read' | 'write', error: unknown): void {
+    const denied = JSON.stringify(error ?? '').includes('permission') || String((error as any)?.code ?? '').includes('permission');
+    const base = kind === 'read'
+      ? 'No se han podido cargar tus datos de la nube.'
+      : 'No se han podido guardar tus cambios en la nube; de momento solo están en este navegador.';
+    this._cloudError.next(denied
+      ? `${base} Firebase ha denegado el acceso (revisa las reglas de Firestore).`
+      : `${base} Revisa tu conexión y que ningún bloqueador de anuncios esté bloqueando firestore.googleapis.com.`);
   }
 }
 
