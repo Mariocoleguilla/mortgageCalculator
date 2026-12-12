@@ -291,9 +291,14 @@ describe('MortgageService', () => {
 
     it('should load the mortgage even if another doc failed', async () => {
       createService();
-      db.cloudData = { mortgage: SAMPLE_MORTGAGE, savings: null, installment: null, failed: ['installment'] };
+      db.cloudData = { mortgage: SAMPLE_MORTGAGE, savings: null, installment: null, failed: ['installment'], error: { code: 'permission-denied' } };
       await login();
       expect(service.formData.value).toEqual(SAMPLE_MORTGAGE);
+      let message: string | null = null;
+      service.cloudError$.subscribe(m => message = m);
+      expect(message!).toContain('(cuota seleccionada)');
+      expect(message!).toContain('reglas de Firestore');
+      expect(message!).toContain('[permission-denied]');
     });
   });
 
