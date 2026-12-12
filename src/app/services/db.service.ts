@@ -14,6 +14,8 @@ export interface UserCloudData {
   installment: any;
   /** Documents that could not be read (e.g. denied by the security rules); they come back as null. */
   failed?: SettingsDoc[];
+  /** The error of the first document that failed, to tell the user why. */
+  error?: unknown;
 }
 
 const SETTINGS_DOCS: SettingsDoc[] = ['mortgage', 'savings', 'installment'];
@@ -70,6 +72,7 @@ export class DbService {
       } else {
         console.error(`Error reading ${name} from Firestore:`, result.reason);
         data.failed!.push(name);
+        data.error ??= result.reason;
       }
     });
     if (data.failed!.length === SETTINGS_DOCS.length) {

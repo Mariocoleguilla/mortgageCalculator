@@ -1,9 +1,15 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, combineLatest, map, Observable } from 'rxjs';
 import { AuthService } from './auth.service';
-import { DbService } from './db.service';
+import { DbService, SettingsDoc } from './db.service';
 import { rateTypeOf, ScheduleRow } from './mortgage-schedule';
 import { FormMortgage } from '../models/form-mortgage/form-mortgage.module';
+
+const DOC_LABELS: Record<SettingsDoc, string> = {
+  mortgage: 'hipoteca',
+  savings: 'calculadora de ahorro',
+  installment: 'cuota seleccionada',
+};
 
 /** Installment picked in the amortization table (older saves only have period and capital). */
 export type SelectedInstallment = Pick<ScheduleRow, 'period' | 'remainingCapital'> & Partial<ScheduleRow>;
@@ -128,7 +134,7 @@ export class MortgageService {
     if (!cloudData) return;
     // Documents that could not be read are left alone: neither loaded nor overwritten
     const failed = new Set(cloudData.failed ?? []);
-    if (failed.size) this.reportCloudError('read', cloudData.failed);
+    if (failed.size) this.reportCloudError('read', cloudData.error, cloudData.failed);
 
     const localMortgage = this.formData.value;
     const localInstallment = this.selectedInstallment.value;
@@ -258,14 +264,17 @@ export class MortgageService {
     write.catch(error => this.reportCloudError('write', error));
   }
 
-  private reportCloudError(kind: 'read' | 'write', error: unknown): void {
-    const denied = JSON.stringify(error ?? '').includes('permission') || String((error as any)?.code ?? '').includes('permission');
+  private reportCloudError(kind: 'read' | 'write', error: unknown, docs?: SettingsDoc[]): void {
+    const code = String((error as any)?.code ?? (error as any)?.name ?? 'unknown');
+    const denied = code.includes('permission');
+    const what = docs?.length ? ` (${docs.map(d => DOC_LABELS[d]).join(', ')})` : '';
     const base = kind === 'read'
-      ? 'No se han podido cargar tus datos de la nube.'
+      ? `No se han podido cargar tus datos de la nube${what}.`
       : 'No se han podido guardar tus cambios en la nube; de momento solo están en este navegador.';
-    this._cloudError.next(denied
-      ? `${base} Firebase ha denegado el acceso (revisa las reglas de Firestore).`
-      : `${base} Revisa tu conexión y que ningún bloqueador de anuncios esté bloqueando firestore.googleapis.com.`);
+    const hint = denied
+      ? 'Firebase ha denegado el acceso: revisa las reglas de Firestore.'
+      : 'Revisa tu conexión e inténtalo de nuevo.';
+    this._cloudError.next(`${base} ${hint} [${code}]`);
   }
 }
 
